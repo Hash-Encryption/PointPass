@@ -29,13 +29,13 @@ export const Route = createFileRoute("/")({
       {
         name: "description",
         content:
-          "PointPass: بطاقات ولاء رقمية مدمجة في Apple Wallet و Google Wallet للمقاهي والمطاعم في السعودية بدون تحميل تطبيقات. مسح في ثانيتين وإشعارات جغرافية ذكية.",
+          "PointPass: بطاقات ولاء رقمية مدمجة في Apple Wallet و Google Wallet للمقاهي والمطاعم في السعودية بدون تحميل تطبيقات. مسح في ثانيتين ومزايا تنبيهات جغرافية قادمة.",
       },
       { property: "og:title", content: "PointPass — Native Wallet Loyalty" },
       {
         property: "og:description",
         content:
-          "Apple & Google Wallet loyalty passes, 2-second cashier scanner, and geofence lock-screen alerts for restaurants & cafes.",
+          "Apple & Google Wallet loyalty passes, 2-second cashier scanner, and upcoming geofence lock-screen alerts for restaurants & cafes.",
       },
     ],
   }),
@@ -107,9 +107,10 @@ function Index() {
     },
     {
       title: ar ? "إشعارات جغرافية ذكية على شاشة القفل" : "Geofence Lock-Screen Triggers",
+      comingSoon: true,
       desc: ar
-        ? "تضيء البطاقة تلقائياً على شاشة قفل العميل فور اقترابه بمسافة 100م من فرعك لتذكيره بزيارتك."
-        : "The pass automatically illuminates on customer lock screens within 100m of your location.",
+        ? "تضيء البطاقة تلقائياً على شاشة قفل العميل فور اقترابه من فرعك — تتفعّل قريباً مع دعم المحفظة الأصلية."
+        : "Lock-screen proximity alerts when customers pass near your store — launching soon with native wallet support.",
     },
     {
       title: ar ? "مسح في ثانيتين وإشعارات مجانية" : "2-Second Scans & Free Push Campaigns",
@@ -238,8 +239,8 @@ function Index() {
                 {/* Subheadline */}
                 <p className="mt-5 text-base sm:text-lg text-zinc-300 leading-relaxed max-w-2xl font-normal">
                   {ar
-                    ? "بدون تحميل أي تطبيق. بطاقات ولاء رقمية تعيش مباشرة في محفظة أجهزة عملائك، مع إشعارات الموقع الجغرافي التلقائية ومسح ضوئي في ثانيتين عند الكاشير."
-                    : "No apps to install. Digital loyalty passes living directly in your customers' native phone wallet, with automated geofence lock-screen alerts and 2-second cashier scans."}
+                    ? "بدون تحميل أي تطبيق. بطاقات ولاء رقمية تعيش مباشرة في محفظة أجهزة عملائك، مع مسح ضوئي في ثانيتين عند الكاشير ومزايا تنبيهات الموقع الجغرافي قريباً."
+                    : "No apps to install. Digital loyalty passes living directly in your customers' native phone wallet, with 2-second cashier scans and geofence lock-screen alerts coming soon."}
                 </p>
 
                 {/* Action CTAs */}
@@ -394,7 +395,14 @@ function Index() {
                           ✓
                         </div>
                         <div>
-                          <h4 className="text-sm font-bold text-white">{item.title}</h4>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <h4 className="text-sm font-bold text-white">{item.title}</h4>
+                            {item.comingSoon && (
+                              <span className="inline-flex items-center rounded-full border border-amber-400/40 bg-amber-400/10 px-2 py-0.5 text-[10px] font-semibold text-amber-300">
+                                {ar ? "قريباً" : "Coming Soon"}
+                              </span>
+                            )}
+                          </div>
                           <p className="text-xs text-zinc-300 mt-0.5 leading-relaxed">
                             {item.desc}
                           </p>

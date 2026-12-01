@@ -998,7 +998,7 @@ export function CashierTerminal() {
             </div>
 
             {/* Tactile Numeric Keypad */}
-            <div className="grid grid-cols-3 gap-2 pt-1">
+            <div dir="ltr" className="grid grid-cols-3 gap-2 pt-1">
               {["1", "2", "3", "4", "5", "6", "7", "8", "9", "C", "0", "↵"].map((k) => (
                 <button
                   key={k}

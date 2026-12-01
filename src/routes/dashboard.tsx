@@ -1559,6 +1559,21 @@ function MerchantDashboard() {
             <>
               <TabsContent value="geo" className="mt-4 grid gap-6 lg:grid-cols-2">
                 <div className="panel space-y-4 p-6">
+                  <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-900 dark:text-amber-200 space-y-1">
+                    <div className="flex items-center gap-2 font-semibold">
+                      <span className="inline-flex items-center rounded-full border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide">
+                        {ar ? "قريباً" : "Coming Soon"}
+                      </span>
+                      <span>
+                        {ar ? "تنبيهات شاشة القفل الجغرافية" : "Geofence Lock-Screen Alerts"}
+                      </span>
+                    </div>
+                    <p className="leading-relaxed opacity-90">
+                      {ar
+                        ? "يمكنك حفظ إحداثيات الموقع ونص التنبيه الآن؛ وستتفعّل تنبيهات شاشة القفل تلقائياً فور إطلاق دعم المحفظة الأصلية."
+                        : "You can save your store coordinates and proximity text now; lock-screen proximity alerts will activate once native wallet support launches."}
+                    </p>
+                  </div>
                   <div className="grid gap-3 sm:grid-cols-2">
                     <div>
                       <Label htmlFor="lat">{ar ? "خط العرض" : "Latitude"}</Label>

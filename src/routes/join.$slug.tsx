@@ -119,13 +119,18 @@ function ClaimPage() {
   const [copied, setCopied] = useState(false);
   const [stampPulsing, setStampPulsing] = useState(false);
 
-  // Detect user device OS: iOS vs Android vs Desktop
-  const deviceOS = useMemo(() => {
-    if (typeof window === "undefined") return "ios";
+  // Detect user device OS: iOS vs Android vs Desktop (SSR-safe to avoid hydration mismatch)
+  const [deviceOS, setDeviceOS] = useState<"ios" | "android" | "desktop">("ios");
+
+  useEffect(() => {
     const ua = navigator.userAgent || "";
-    if (/iPad|iPhone|iPod|Macintosh/i.test(ua)) return "ios";
-    if (/Android/i.test(ua)) return "android";
-    return "desktop";
+    if (/iPad|iPhone|iPod|Macintosh/i.test(ua)) {
+      setDeviceOS("ios");
+    } else if (/Android/i.test(ua)) {
+      setDeviceOS("android");
+    } else {
+      setDeviceOS("desktop");
+    }
   }, []);
 
   const isAppleDevice = deviceOS === "ios";
