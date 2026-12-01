@@ -80,6 +80,7 @@ type PublicBusiness = {
 
 type ActivePass = {
   passSerial: string;
+  passAccessToken?: string | null | undefined;
   currentStamps: number;
   stampsRequired: number;
   isReturning: boolean;
@@ -170,75 +171,45 @@ function ClaimPage() {
     };
   }, [ar, business, slug]);
 
-  // Check persisted pass in localStorage or URL query params on mount
+  // Check persisted pass in localStorage on mount (never accept access tokens in URL query params)
   useEffect(() => {
     if (typeof window === "undefined") return;
 
-    // 1. Check URL query params for ?serial=PP-... or ?pass=PP-...
-    const urlParams = new URLSearchParams(window.location.search);
-    const querySerial = urlParams.get("serial") || urlParams.get("pass");
-
-    if (querySerial && querySerial.trim()) {
-      const serialToLoad = querySerial.trim();
-      void (async () => {
-        try {
-          const res = await refreshCustomerPassStatus({
-            data: { slug, passSerial: serialToLoad },
-          });
-          if (res.ok && res.passSerial) {
-            const restored: ActivePass = {
-              passSerial: res.passSerial,
-              currentStamps: res.currentStamps,
-              stampsRequired: res.stampsRequired,
-              isReturning: true,
-              pkpassUrl: res.pkpassUrl ?? undefined,
-              rewardUnlocked: res.rewardUnlocked,
-              offerAr: business?.offer_ar || "",
-              offerEn: business?.offer_en || "",
-              updatedAt: res.updatedAt ?? undefined,
-              programType: res.programType,
-              points: res.points,
-            };
-            setActivePass(restored);
-            localStorage.setItem(storageKey, JSON.stringify(restored));
-          }
-        } catch {
-          // Ignore restore errors
-        }
-      })();
-      return;
-    }
-
-    // 2. Check localStorage
     try {
       const rawStored = localStorage.getItem(storageKey);
       if (rawStored) {
         const parsed = JSON.parse(rawStored) as ActivePass;
         if (parsed?.passSerial) {
           setActivePass(parsed);
-          // Silently refresh balance in the background to show live cashier updates
-          void refreshCustomerPassStatus({
-            data: { slug, passSerial: parsed.passSerial },
-          }).then((res) => {
-            if (res.ok && res.passSerial) {
-              const updated: ActivePass = {
-                ...parsed,
-                currentStamps: res.currentStamps,
-                stampsRequired: res.stampsRequired,
-                rewardUnlocked: res.rewardUnlocked,
-                pkpassUrl: res.pkpassUrl ?? parsed.pkpassUrl ?? undefined,
-                updatedAt: res.updatedAt ?? undefined,
-              };
-              setActivePass(updated);
-              localStorage.setItem(storageKey, JSON.stringify(updated));
-            }
-          });
+          // Silently refresh balance only when a passAccessToken is stored
+          if (parsed.passAccessToken) {
+            void refreshCustomerPassStatus({
+              data: {
+                slug,
+                passSerial: parsed.passSerial,
+                accessToken: parsed.passAccessToken,
+              },
+            }).then((res) => {
+              if (res.ok && res.passSerial) {
+                const updated: ActivePass = {
+                  ...parsed,
+                  currentStamps: res.currentStamps,
+                  stampsRequired: res.stampsRequired,
+                  rewardUnlocked: res.rewardUnlocked,
+                  pkpassUrl: res.pkpassUrl ?? parsed.pkpassUrl ?? undefined,
+                  updatedAt: res.updatedAt ?? undefined,
+                };
+                setActivePass(updated);
+                localStorage.setItem(storageKey, JSON.stringify(updated));
+              }
+            });
+          }
         }
       }
     } catch {
       // Storage read fallback
     }
-  }, [business?.offer_ar, business?.offer_en, slug, storageKey]);
+  }, [slug, storageKey]);
 
   // Dynamic restaurant branding (resolves true emoji and brand color like warm coffee orange for testpass)
   const branding = useMemo(() => {
@@ -307,9 +278,19 @@ function ClaimPage() {
           },
         });
 
+        if (res.ok && res.alreadyEnrolled) {
+          toast.info(
+            ar
+              ? "أنت مسجل بالفعل! افتح بطاقتك من Apple أو Google Wallet، أو اطلب من الكاشير البحث برقم جوالك."
+              : "You're already enrolled! Open your card in Apple/Google Wallet, or ask the cashier to look up your phone number.",
+          );
+          return;
+        }
+
         if (res.ok && res.passSerial) {
           const passData: ActivePass = {
             passSerial: res.passSerial,
+            passAccessToken: res.passAccessToken ?? undefined,
             currentStamps: res.currentStamps,
             stampsRequired: res.stampsRequired,
             isReturning: res.isReturning,
@@ -385,10 +366,22 @@ function ClaimPage() {
   // Manual live balance refresh action (cashier counter sync)
   const handleRefreshBalance = useCallback(async () => {
     if (!activePass?.passSerial) return;
+    if (!activePass.passAccessToken) {
+      toast.info(
+        ar
+          ? "افتح بطاقتك من Apple أو Google Wallet لعرض أحدث رصيد."
+          : "Open your card in Apple or Google Wallet to view the latest balance.",
+      );
+      return;
+    }
     setRefreshing(true);
     try {
       const res = await refreshCustomerPassStatus({
-        data: { slug, passSerial: activePass.passSerial },
+        data: {
+          slug,
+          passSerial: activePass.passSerial,
+          accessToken: activePass.passAccessToken,
+        },
       });
 
       if (res.ok && res.passSerial) {

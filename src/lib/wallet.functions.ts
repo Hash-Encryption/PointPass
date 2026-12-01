@@ -225,17 +225,20 @@ async function fetchBusinessRowBySlug(
   const cleanSlug = slug.toLowerCase().trim();
   let biz: BusinessBrandingRow | null = null;
 
-  try {
-    const { data: row } = await db
-      .from("businesses")
-      .select(BUSINESS_BRANDING_COLUMNS)
-      .eq("slug", cleanSlug)
-      .maybeSingle();
-    if (row) {
-      biz = row as BusinessBrandingRow;
+  if (hasServiceRoleKey()) {
+    try {
+      const { data: row } = await db
+        .from("businesses")
+        .select(BUSINESS_BRANDING_COLUMNS)
+        .eq("slug", cleanSlug)
+        .eq("status", "active")
+        .maybeSingle();
+      if (row) {
+        biz = row as BusinessBrandingRow;
+      }
+    } catch {
+      // Fall back to SECURITY DEFINER RPC below
     }
-  } catch {
-    // Fall back to SECURITY DEFINER RPC below
   }
 
   if (!biz || !biz.template_id || !biz.brand_color) {
@@ -344,11 +347,50 @@ export const getPublicBusinessBySlug = createServerFn({ method: "GET" })
 const refreshPassSchema = z.object({
   slug: z.string().min(1).max(64),
   passSerial: z.string().min(1).max(128),
+  accessToken: z.string().min(16).max(128),
 });
+
+const publicRefreshThrottle = new Map<string, number[]>();
+function checkPublicRefreshRateLimit(): boolean {
+  try {
+    const ip =
+      getRequestIP({ xForwardedFor: true }) ??
+      getRequestHeader("cf-connecting-ip") ??
+      "anon_caller";
+    const now = Date.now();
+    const timestamps = publicRefreshThrottle.get(ip) ?? [];
+    const valid = timestamps.filter((t) => now - t < 60_000);
+    if (valid.length >= 30) return false;
+    valid.push(now);
+    publicRefreshThrottle.set(ip, valid);
+    if (publicRefreshThrottle.size > 10_000) {
+      for (const [k, v] of publicRefreshThrottle.entries()) {
+        if (v.every((t) => now - t >= 60_000)) publicRefreshThrottle.delete(k);
+      }
+    }
+    return true;
+  } catch {
+    return true;
+  }
+}
 
 export const refreshCustomerPassStatus = createServerFn({ method: "POST" })
   .validator((d: unknown) => refreshPassSchema.parse(d))
   .handler(async ({ data }) => {
+    if (!checkPublicRefreshRateLimit()) {
+      return {
+        ok: false as const,
+        error: "Too many refresh requests. Please wait a moment.",
+        currentStamps: 0,
+        stampsRequired: 8,
+        rewardUnlocked: false,
+        pkpassUrl: null,
+        updatedAt: null,
+        programType: "stamp",
+        points: 0,
+      };
+    }
+
     const admin = createAdminSupabaseClient();
     const supabase = createServerSupabaseClient();
     const db = admin ?? supabase;
@@ -358,21 +400,11 @@ export const refreshCustomerPassStatus = createServerFn({ method: "POST" })
 
     try {
       const { data: passRow, error } = await db
-        .from("pass_instances")
-        .select(
-          `
-          serial,
-          stamps,
-          points,
-          program_type,
-          wallet_serial,
-          last_visit_at,
-          created_at,
-          businesses!inner(id, slug, target_stamps, offer_ar, offer_en)
-        `,
-        )
-        .eq("serial", cleanSerial)
-        .eq("businesses.slug", cleanSlug)
+        .rpc("get_public_pass_status", {
+          _slug: cleanSlug,
+          _serial: cleanSerial,
+          _access_token: data.accessToken.trim(),
+        })
         .maybeSingle();
 
       if (error || !passRow) {
@@ -389,30 +421,32 @@ export const refreshCustomerPassStatus = createServerFn({ method: "POST" })
         };
       }
 
-      const biz = passRow.businesses as unknown as {
-        target_stamps?: number | null;
-        offer_ar?: string | null;
-        offer_en?: string | null;
+      const row = passRow as {
+        pass_serial: string;
+        program_type: "stamp" | "points" | "coupon_morph";
+        stamps: number;
+        points: number;
+        morphed: boolean;
+        target_stamps: number;
+        last_visit_at: string | null;
+        created_at: string | null;
       };
 
-      const stampsRequired = Number(biz?.target_stamps || 8);
-      const currentStamps = Math.max(1, passRow.stamps ?? 1);
+      const stampsRequired = Number(row.target_stamps || 8);
+      const currentStamps = row.stamps ?? 0;
       const rewardUnlocked = currentStamps >= stampsRequired;
-      const pkpassUrl = passRow.wallet_serial
-        ? `https://walletwallet.dev/p/${passRow.wallet_serial}`
-        : null;
 
       return {
         ok: true as const,
         error: null,
-        passSerial: passRow.serial,
+        passSerial: row.pass_serial,
         currentStamps,
         stampsRequired,
         rewardUnlocked,
-        pkpassUrl,
-        updatedAt: passRow.last_visit_at || passRow.created_at || new Date().toISOString(),
-        programType: passRow.program_type,
-        points: passRow.points ?? 0,
+        pkpassUrl: null as string | null,
+        updatedAt: row.last_visit_at || row.created_at || new Date().toISOString(),
+        programType: row.program_type,
+        points: row.points ?? 0,
       };
     } catch (err) {
       return {
@@ -448,13 +482,13 @@ export const createWalletPass = createServerFn({ method: "POST" })
     const db = admin ?? supabase;
     const cleanPhone = normalizePhoneNumber(data.phone);
 
-    // Caller-scoped rate limit for anonymous claims (where phone is null)
-    if (!cleanPhone && !checkAnonClaimRateLimit()) {
-      captureAppError("CUSTOMER", new Error("Anonymous claim rate limit exceeded for caller"), {
+    // Edge-layer rate limit for all public claims (DB-backed public_claim_throttle is authoritative)
+    if (!checkAnonClaimRateLimit()) {
+      captureAppError("CUSTOMER", new Error("Public claim rate limit exceeded for caller"), {
         slug: data.slug,
         operation: "claim_public_pass",
       });
-      throw new Error("Too many guest pass requests from this device. Please wait a moment.");
+      throw new Error("Too many pass requests from this device. Please wait a moment.");
     }
 
     const { data: claimData, error: claimError } = await db
@@ -469,29 +503,61 @@ export const createWalletPass = createServerFn({ method: "POST" })
       throw new Error(claimError.message);
     }
     const claim = claimData as {
-      pass_serial: string;
+      pass_serial: string | null;
       pass_program_type: "stamp" | "points" | "coupon_morph";
       business_name: string;
       business_offer: string;
       business_target_stamps: number;
       business_sar_per_point: number;
       business_points_per_reward: number;
-      pass_stamps: number;
-      pass_points: number;
-      pass_morphed: boolean;
+      pass_stamps: number | null;
+      pass_points: number | null;
+      pass_morphed: boolean | null;
       pass_wallet_serial: string | null;
       is_resumed: boolean;
+      pass_access_token: string | null;
     } | null;
     if (!claim) throw new Error("Pass registration returned no result");
 
     const isReturning = Boolean(claim.is_resumed);
+    if (isReturning || !claim.pass_serial) {
+      // Duplicate phone enrollment: do NOT expose existing serial, balance, or WalletWallet link.
+      return {
+        ok: true,
+        error: null as string | null,
+        passSerial: null as string | null,
+        passAccessToken: null as string | null,
+        currentStamps: 0,
+        stampsRequired: claim.business_target_stamps || 8,
+        isReturning: true,
+        customerName: null,
+        customerPhone: null,
+        pkpassUrl: null as string | null,
+        rewardUnlocked: false,
+        offerAr: "",
+        offerEn: "",
+        templateMeta: null,
+        appleUrl: null as string | null,
+        googleUrl: null as string | null,
+        isResumed: true,
+        alreadyEnrolled: true,
+        programType: claim.pass_program_type,
+        stamps: 0,
+        points: 0,
+        morphed: false,
+        targetStamps: claim.business_target_stamps || 8,
+        sarPerPoint: claim.business_sar_per_point,
+        pointsPerReward: claim.business_points_per_reward,
+      };
+    }
+
     let effectiveSerial = claim.pass_serial;
 
     // Query business visual branding directly via admin client first so RLS never hides template_id/brand_color
     const biz = await fetchBusinessRowBySlug(db, supabase, data.slug);
 
-    // For brand-new passes, generate short 5-digit numeric pass code (PP-XXXXX) with 90k auto-scaling fallback
-    if (!isReturning) {
+    // Fallback numeric PP-XXXXX generation only if an older DB migration did not assign one
+    if (!isReturning && !effectiveSerial.startsWith("PP-") && admin) {
       try {
         let existingPassCount = 0;
         if (biz?.id) {
@@ -580,21 +646,9 @@ export const createWalletPass = createServerFn({ method: "POST" })
     const targetStamps = Number(biz?.target_stamps || claim.business_target_stamps || 8);
     const isStampCard =
       claim.pass_program_type === "stamp" || claim.pass_program_type === "coupon_morph";
-    let currentStamps = claim.pass_stamps ?? 0;
-
-    // Start every new or zero-visit pass at 1 pre-filled welcome stamp (1/N)
-    if (isStampCard && currentStamps === 0) {
-      currentStamps = 1;
-      try {
-        await db.rpc("grant_welcome_stamp", { _pass_serial: effectiveSerial });
-      } catch (rpcErr) {
-        try {
-          await db.from("pass_instances").update({ stamps: 1 }).eq("serial", effectiveSerial);
-        } catch (directErr) {
-          console.warn("Welcome stamp initialization note:", directErr ?? rpcErr);
-        }
-      }
-    }
+    // Welcome stamp (1/N) is atomically granted on creation inside claim_public_pass;
+    // existing resumed passes preserve their exact balance (including 0 after redemption).
+    const currentStamps = claim.pass_stamps ?? 0;
 
     const icon = branding.stampIcon;
 
@@ -704,6 +758,7 @@ export const createWalletPass = createServerFn({ method: "POST" })
         walletError: result.error,
         error: null as string | null,
         passSerial: effectiveSerial,
+        passAccessToken: claim.pass_access_token ?? null,
         currentStamps,
         stampsRequired: targetStamps,
         isReturning,
@@ -769,6 +824,7 @@ export const createWalletPass = createServerFn({ method: "POST" })
       ok: true,
       error: null as string | null,
       passSerial: effectiveSerial,
+      passAccessToken: claim.pass_access_token ?? null,
       currentStamps,
       stampsRequired: targetStamps,
       isReturning,
@@ -811,6 +867,7 @@ const updatePassSchema = z.object({
   action: z.enum(["stamp", "points", "redeem"]),
   amountSar: z.number().finite().positive().max(100000).optional(),
   count: z.number().int().min(1).max(20).optional(),
+  idempotencyKey: z.string().min(8).max(128),
   templateId: z.string().optional().nullable(),
   brandColor: z.string().optional().nullable(),
   accentColor: z.string().optional().nullable(),
@@ -839,27 +896,21 @@ export const updateWalletPass = createServerFn({ method: "POST" })
     const admin = createAdminSupabaseClient();
     const dbClient = admin ?? supabase;
     const repeatCount = data.action === "stamp" ? Math.min(20, Math.max(1, data.count ?? 1)) : 1;
+    const idempotencyKey = data.idempotencyKey;
 
-    let actionData: CashierActionState | null = null;
-    let actionError: { message: string } | null = null;
+    const { data: stepData, error: actionError } = await supabase
+      .rpc("cashier_apply_action", {
+        _slug: data.slug,
+        _session_token: data.cashierSession,
+        _serial: data.serial,
+        _action: data.action,
+        _amount_sar: data.amountSar ?? null,
+        _count: repeatCount,
+        _idempotency_key: idempotencyKey,
+      })
+      .single();
 
-    for (let i = 0; i < repeatCount; i++) {
-      const { data: stepData, error: stepError } = await supabase
-        .rpc("cashier_apply_action", {
-          _slug: data.slug,
-          _session_token: data.cashierSession,
-          _serial: data.serial,
-          _action: data.action,
-          _amount_sar: data.amountSar ?? null,
-        })
-        .single();
-
-      if (stepError) {
-        actionError = stepError;
-        break;
-      }
-      actionData = stepData as CashierActionState;
-    }
+    const actionData = stepData as CashierActionState | null;
 
     if (actionError || !actionData) {
       const sessionExpired = actionError?.message === "Cashier session invalid or expired";
@@ -1064,177 +1115,82 @@ function normalizeScannedQuery(raw: string): string {
 const lookupCustomerSchema = z.object({
   slug: z.string().min(1).max(64),
   query: z.string().min(1).max(256),
-  cashierSession: z
-    .string()
-    .regex(/^[a-f0-9]{64}$/)
-    .optional()
-    .nullable(),
+  cashierSession: z.string().regex(/^[a-f0-9]{64}$/, "Valid cashier session is required"),
 });
 
 export const lookupCustomerPass = createServerFn({ method: "POST" })
   .validator((d: unknown) => lookupCustomerSchema.parse(d))
   .handler(async ({ data }) => {
     const supabase = createServerSupabaseClient();
-    const { normalized: cleanQuery, isPhone } = normalizeCashierLookupQuery(data.query);
+    const { normalized: cleanQuery } = normalizeCashierLookupQuery(data.query);
 
-    // 1. Try Service Role Admin Client if configured
-    const admin = createAdminSupabaseClient();
-    if (admin) {
-      try {
-        let passQuery = admin
-          .from("pass_instances")
-          .select(
-            `
-            serial,
-            stamps,
-            points,
-            morphed,
-            program_type,
-            wallet_serial,
-            phone,
-            created_at,
-            businesses!inner(id, slug, name_ar, name_en, offer_ar, offer_en, target_stamps)
-          `,
-          )
-          .eq("businesses.slug", data.slug);
+    const { data: rpcPass, error: rpcError } = await supabase
+      .rpc("cashier_lookup_pass", {
+        _slug: data.slug,
+        _query: cleanQuery,
+        _session_token: data.cashierSession,
+      })
+      .maybeSingle();
 
-        if (isPhone) {
-          const normalized = normalizePhoneNumber(cleanQuery) || cleanQuery;
-          const digitsOnly = cleanQuery.replace(/[^0-9]/g, "");
-          const orFilter = `phone.eq.${cleanQuery},phone.eq.${normalized},phone.ilike.%${digitsOnly.slice(-9)}%`;
-          passQuery = passQuery.or(orFilter);
-        } else {
-          passQuery = passQuery.or(
-            `serial.eq.${cleanQuery},serial.ilike.${cleanQuery},serial.eq.${data.query.trim()},wallet_serial.eq.${cleanQuery}`,
-          );
-        }
-
-        const { data: passRow } = await passQuery.limit(1).maybeSingle();
-        if (passRow) {
-          const bizRow = passRow.businesses as unknown as {
-            target_stamps?: number;
-            offer_en?: string;
-            offer_ar?: string;
-          };
-
-          const { count: redeemCount } = await admin
-            .from("pass_transactions")
-            .select("id", { count: "exact", head: true })
-            .eq("pass_serial", passRow.serial)
-            .eq("action", "redeem");
-
-          const currentStamps = Math.max(1, passRow.stamps ?? 1);
-          return {
-            ok: true as const,
-            found: true as const,
-            serial: passRow.serial,
-            phone: passRow.phone,
-            stamps: currentStamps,
-            points: passRow.points ?? 0,
-            targetStamps: bizRow?.target_stamps || 8,
-            programType: passRow.program_type as "stamp" | "points" | "coupon_morph",
-            morphed: passRow.morphed ?? false,
-            offer: bizRow?.offer_en || bizRow?.offer_ar || "Special Reward",
-            customerName: passRow.phone
-              ? `Customer (${passRow.phone.slice(-4)})`
-              : "Loyalty Member",
-            rewardsRedeemed: redeemCount ?? 0,
-            totalStamps: currentStamps,
-            isNew: false,
-          };
-        }
-      } catch (adminErr) {
-        console.warn("Admin pass lookup note:", adminErr);
-      }
+    if (rpcError) {
+      const sessionExpired = /Cashier session invalid or expired/i.test(rpcError.message);
+      return {
+        ok: false as const,
+        found: false as const,
+        sessionExpired,
+        error: sessionExpired
+          ? "Cashier session expired. Unlock the terminal again."
+          : rpcError.message,
+        serial: cleanQuery,
+        phone: null,
+        stamps: 0,
+        points: 0,
+        targetStamps: 8,
+        programType: "stamp" as const,
+        morphed: false,
+        offer: "",
+        customerName: "Loyalty Member",
+        rewardsRedeemed: 0,
+        totalStamps: 0,
+        isNew: false,
+      };
     }
 
-    // 2. Try cashier_lookup_pass RPC (SECURITY DEFINER)
-    try {
-      const { data: rpcPass, error: rpcError } = await supabase
-        .rpc("cashier_lookup_pass", {
-          _slug: data.slug,
-          _query: cleanQuery,
-          _session_token: data.cashierSession ?? null,
-        })
-        .maybeSingle();
-
-      if (!rpcError && rpcPass) {
-        const p = rpcPass as Record<string, unknown>;
-        const currentStamps = Math.max(1, (p["pass_stamps"] as number) ?? 1);
-        return {
-          ok: true as const,
-          found: true as const,
-          serial: (p["pass_serial"] as string) || cleanQuery,
-          phone: (p["customer_phone"] as string) || null,
-          stamps: currentStamps,
-          points: (p["pass_points"] as number) ?? 0,
-          targetStamps: (p["business_target_stamps"] as number) || 8,
-          programType: (p["program_type"] as "stamp" | "points" | "coupon_morph") || "stamp",
-          morphed: Boolean(p["pass_morphed"]),
-          offer: (p["business_offer"] as string) || "Special Reward",
-          customerName:
-            (p["customer_name"] as string) ||
-            (p["customer_phone"]
-              ? `Customer (${String(p["customer_phone"]).slice(-4)})`
-              : "Loyalty Member"),
-          rewardsRedeemed: (p["rewards_redeemed"] as number) || 0,
-          totalStamps: (p["total_stamps"] as number) || currentStamps,
-          isNew: false,
-        };
-      }
-    } catch {
-      // RPC may not be installed yet, proceed
+    if (rpcPass) {
+      const p = rpcPass as Record<string, unknown>;
+      const currentStamps = (p["pass_stamps"] as number) ?? 0;
+      return {
+        ok: true as const,
+        found: true as const,
+        sessionExpired: false as const,
+        error: null,
+        serial: (p["pass_serial"] as string) || cleanQuery,
+        phone: (p["customer_phone"] as string) || null,
+        stamps: currentStamps,
+        points: (p["pass_points"] as number) ?? 0,
+        targetStamps: (p["business_target_stamps"] as number) || 8,
+        programType: (p["program_type"] as "stamp" | "points" | "coupon_morph") || "stamp",
+        morphed: Boolean(p["pass_morphed"]),
+        offer: (p["business_offer"] as string) || "Special Reward",
+        customerName:
+          (p["customer_name"] as string) ||
+          (p["customer_phone"]
+            ? `Customer (${String(p["customer_phone"]).slice(-4)})`
+            : "Loyalty Member"),
+        rewardsRedeemed: (p["rewards_redeemed"] as number) || 0,
+        totalStamps: (p["total_stamps"] as number) || currentStamps,
+        isNew: false,
+      };
     }
 
-    // 3. If query is a phone number, resolve via claim_public_pass RPC
-    if (isPhone) {
-      const { data: claimData, error: claimError } = await supabase
-        .rpc("claim_public_pass", {
-          _slug: data.slug,
-          _phone: cleanQuery,
-        })
-        .single();
-
-      if (!claimError && claimData) {
-        const claim = claimData as {
-          pass_serial: string;
-          pass_program_type: "stamp" | "points" | "coupon_morph";
-          business_name: string;
-          business_offer: string;
-          business_target_stamps: number;
-          pass_stamps: number;
-          pass_points: number;
-          pass_morphed: boolean;
-          pass_wallet_serial: string | null;
-          is_resumed: boolean;
-        };
-        const currentStamps = Math.max(1, claim.pass_stamps ?? 1);
-        return {
-          ok: true as const,
-          found: true as const,
-          serial: claim.pass_serial,
-          phone: cleanQuery,
-          stamps: currentStamps,
-          points: claim.pass_points ?? 0,
-          targetStamps: claim.business_target_stamps || 8,
-          programType: claim.pass_program_type,
-          morphed: claim.pass_morphed,
-          offer: claim.business_offer || "Special Reward",
-          customerName: `Customer (${cleanQuery.slice(-4)})`,
-          rewardsRedeemed: 0,
-          totalStamps: currentStamps,
-          isNew: !claim.is_resumed,
-        };
-      }
-    }
-
-    // 4. Guaranteed welcome stamp default: every PointPass starts with 1 welcome stamp
     return {
       ok: true as const,
       found: false as const,
+      sessionExpired: false as const,
+      error: null,
       serial: cleanQuery,
       phone: null,
-      stamps: 1, // Welcome stamp guarantee (never 0/N on initial scan)
+      stamps: 0,
       points: 0,
       targetStamps: 8,
       programType: "stamp" as const,
@@ -1242,7 +1198,7 @@ export const lookupCustomerPass = createServerFn({ method: "POST" })
       offer: "",
       customerName: "Loyalty Member",
       rewardsRedeemed: 0,
-      totalStamps: 1,
+      totalStamps: 0,
       isNew: false,
     };
   });
@@ -1262,80 +1218,41 @@ export const unlockCashierTerminal = createServerFn({ method: "POST" })
     const cleanName = data.cashierName.trim();
     const pin = data.pin;
 
-    // Check 1: Individual Cashier PIN
-    try {
-      const { data: staffMembers } = await supabase
-        .from("staff_members")
-        .select(
-          `
-          id,
-          name_ar,
-          name_en,
-          code,
-          business:businesses!inner(id, slug),
-          assignments:staff_branch_assignments(
-            branch:branches(id, code, name_ar, name_en)
-          )
-        `,
-        )
-        .eq("business.slug", cleanSlug)
-        .eq("status", "active");
+    // Check 1: Individual Cashier PIN via SECURITY DEFINER RPC
+    const { data: staffUnlock, error: staffError } = await supabase
+      .rpc("cashier_unlock_by_staff_pin", {
+        _slug: cleanSlug,
+        _pin: pin,
+        _cashier_name: cleanName,
+        _device_name: data.deviceName || cleanName,
+      })
+      .maybeSingle();
 
-      if (staffMembers && staffMembers.length > 0) {
-        const matchingStaff = staffMembers.find((s) => {
-          const nameAr = ((s as { name_ar?: string | null }).name_ar || "").toLowerCase();
-          const nameEn = ((s as { name_en?: string | null }).name_en || "").toLowerCase();
-          const code = ((s as { code?: string | null }).code || "").toLowerCase();
-          const target = cleanName.toLowerCase();
-          return (
-            nameAr === target ||
-            nameEn === target ||
-            code === target ||
-            nameAr.includes(target) ||
-            nameEn.includes(target)
-          );
-        });
+    if (staffError) {
+      return {
+        ok: false as const,
+        error: staffError.message || "Invalid cashier PIN",
+      };
+    }
 
-        if (matchingStaff) {
-          const assignment = (
-            matchingStaff.assignments as Array<{ branch?: { code?: string } }>
-          )?.[0];
-          const branchCode = assignment?.branch?.code;
-          if (branchCode && matchingStaff.code) {
-            const { data: staffUnlock, error: staffError } = await supabase
-              .rpc("cashier_unlock_staff", {
-                _slug: cleanSlug,
-                _branch_code: branchCode,
-                _staff_code: matchingStaff.code,
-                _pin: pin,
-                _device_name: data.deviceName || cleanName,
-              })
-              .maybeSingle();
-
-            if (!staffError && staffUnlock) {
-              const res = staffUnlock as Record<string, unknown>;
-              return {
-                ok: true as const,
-                mode: "staff" as const,
-                business_id: res["business_id"] as string,
-                business_slug: res["business_slug"] as string,
-                name_ar: res["name_ar"] as string,
-                name_en: res["name_en"] as string,
-                branch_name_ar: res["branch_name_ar"] as string | undefined,
-                branch_name_en: res["branch_name_en"] as string | undefined,
-                staff_name_ar: (res["staff_name_ar"] as string) || cleanName,
-                staff_name_en: (res["staff_name_en"] as string) || cleanName,
-                cashier_session: res["cashier_session"] as string,
-                session_expires_at: res["session_expires_at"] as string,
-                cashier_name: cleanName,
-                error: null as string | null,
-              };
-            }
-          }
-        }
-      }
-    } catch {
-      // Proceed to Global PIN check
+    if (staffUnlock) {
+      const res = staffUnlock as Record<string, unknown>;
+      return {
+        ok: true as const,
+        mode: "staff" as const,
+        business_id: res["business_id"] as string,
+        business_slug: res["business_slug"] as string,
+        name_ar: res["name_ar"] as string,
+        name_en: res["name_en"] as string,
+        branch_name_ar: res["branch_name_ar"] as string | undefined,
+        branch_name_en: res["branch_name_en"] as string | undefined,
+        staff_name_ar: (res["staff_name_ar"] as string) || cleanName,
+        staff_name_en: (res["staff_name_en"] as string) || cleanName,
+        cashier_session: res["cashier_session"] as string,
+        session_expires_at: res["session_expires_at"] as string,
+        cashier_name: cleanName,
+        error: null as string | null,
+      };
     }
 
     // Check 2: Global Business PIN (cashier_unlock)

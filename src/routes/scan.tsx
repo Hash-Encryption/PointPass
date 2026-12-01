@@ -255,6 +255,7 @@ export function CashierTerminal() {
   const [activePass, setActivePass] = useState<ActivePassSheet | null>(null);
   const [actionInProgress, setActionInProgress] = useState(false);
   const isStampingRef = useRef(false);
+  const pendingOpRef = useRef<{ signature: string; key: string } | null>(null);
   const [amount, setAmount] = useState("");
 
   useEffect(() => {
@@ -521,6 +522,7 @@ export function CashierTerminal() {
     setCashierSession(null);
     setPin("");
     setActivePass(null);
+    pendingOpRef.current = null;
     scannerRef.current?.stop().catch(() => {});
     setScanning(false);
     if (showToast) toast.info(ar ? "تم إغلاق الشاشة" : "Terminal locked");
@@ -575,7 +577,10 @@ export function CashierTerminal() {
   }
 
   async function handlePassDetected(rawText: string) {
-    if (!business) return;
+    if (!business || !cashierSession) {
+      if (business && !cashierSession) lockTerminal(false);
+      return;
+    }
     const cleanSerial = extractSerialFromQR(rawText);
     if (!cleanSerial) return;
 
@@ -583,9 +588,6 @@ export function CashierTerminal() {
     triggerHaptic("scan");
     setScannerFlashing(true);
     setTimeout(() => setScannerFlashing(false), 500);
-
-    const updatedRecents = saveRecentPass(business.business_slug, cleanSerial, null);
-    setRecentPasses(updatedRecents);
 
     setLookupLoading(true);
     try {
@@ -597,13 +599,33 @@ export function CashierTerminal() {
         },
       });
 
+      if (res.sessionExpired) {
+        playPOSChime("error");
+        toast.error(ar ? "انتهت جلسة الكاشير" : "Cashier session expired");
+        lockTerminal(false);
+        return;
+      }
+
+      if (!res.ok || !res.found) {
+        playPOSChime("error");
+        toast.error(ar ? "لم يتم العثور على البطاقة" : "Pass not found for this business");
+        return;
+      }
+
       const passOffer =
         res.offer ||
         (ar ? business.offer_ar : business.offer_en) ||
         (ar ? "مكافأة خاصة" : "Special Reward");
 
-      // Initial scan guarantee: minimum 1 welcome stamp (never 0/N on initial scan)
-      const currentStamps = Math.max(1, res.stamps ?? 1);
+      const currentStamps = res.stamps ?? 0;
+
+      const updatedRecents = saveRecentPass(
+        business.business_slug,
+        res.serial || cleanSerial,
+        res.phone ?? null,
+        currentStamps,
+      );
+      setRecentPasses(updatedRecents);
 
       setActivePass({
         serial: res.serial || cleanSerial,
@@ -625,17 +647,8 @@ export function CashierTerminal() {
           : `Pass scanned: ••••${cleanSerial.slice(-6)} (${currentStamps}/${res.targetStamps || 8})`,
       );
     } catch {
-      setActivePass({
-        serial: cleanSerial,
-        phone: null,
-        stamps: 1, // Welcome stamp guarantee
-        points: 0,
-        targetStamps: business.target_stamps || 8,
-        programType: "stamp",
-        morphed: false,
-        offer: (ar ? business.offer_ar : business.offer_en) || "Special Reward",
-      });
-      toast.success(ar ? "تم تسجيل معرّف البطاقة" : "Pass serial recognized");
+      playPOSChime("error");
+      toast.error(ar ? "تعذر التحقق من البطاقة" : "Could not look up pass");
     } finally {
       setLookupLoading(false);
     }
@@ -645,6 +658,10 @@ export function CashierTerminal() {
     if (e) e.preventDefault();
     const rawQuery = manualInput.trim();
     if (!business || !rawQuery) return;
+    if (!cashierSession) {
+      lockTerminal(false);
+      return;
+    }
 
     const { normalized: query } = normalizeCashierLookupQuery(rawQuery);
     setLookupLoading(true);
@@ -658,6 +675,19 @@ export function CashierTerminal() {
         },
       });
 
+      if (res.sessionExpired) {
+        playPOSChime("error");
+        toast.error(ar ? "انتهت جلسة الكاشير" : "Cashier session expired");
+        lockTerminal(false);
+        return;
+      }
+
+      if (!res.ok || !res.found) {
+        playPOSChime("error");
+        toast.error(ar ? "لم يتم العثور على البطاقة" : "Pass not found for this business");
+        return;
+      }
+
       const cleanSerial = res.serial || query;
       const passOffer =
         res.offer ||
@@ -667,7 +697,7 @@ export function CashierTerminal() {
       playPOSChime("scan");
       triggerHaptic("scan");
 
-      const currentStamps = Math.max(1, res.stamps ?? 1);
+      const currentStamps = res.stamps ?? 0;
 
       const updatedRecents = saveRecentPass(
         business.business_slug,
@@ -679,7 +709,7 @@ export function CashierTerminal() {
 
       setActivePass({
         serial: cleanSerial,
-        phone: res.phone || (query.match(/^[0-9+]/) ? query : null),
+        phone: res.phone ?? null,
         stamps: currentStamps,
         points: res.points ?? 0,
         targetStamps: res.targetStamps || business.target_stamps || 8,
@@ -692,13 +722,9 @@ export function CashierTerminal() {
       });
 
       toast.success(
-        res.isNew
-          ? ar
-            ? "تم تسجيل عميل جديد بختم ترحيبي (1/8)!"
-            : "New customer enrolled with 1 welcome stamp (1/8)!"
-          : ar
-            ? `تم العثور على بطاقة العميل (${currentStamps}/${res.targetStamps || 8})`
-            : `Customer pass loaded (${currentStamps}/${res.targetStamps || 8})`,
+        ar
+          ? `تم العثور على بطاقة العميل (${currentStamps}/${res.targetStamps || 8})`
+          : `Customer pass loaded (${currentStamps}/${res.targetStamps || 8})`,
       );
     } catch {
       playPOSChime("error");
@@ -727,6 +753,11 @@ export function CashierTerminal() {
     isStampingRef.current = true;
     setActionInProgress(true);
     try {
+      const opSignature = `${activePass.serial}:${action}:${count}:${action === "points" ? amountSar : ""}`;
+      if (pendingOpRef.current?.signature !== opSignature) {
+        pendingOpRef.current = { signature: opSignature, key: crypto.randomUUID() };
+      }
+      const idempotencyKey = pendingOpRef.current.key;
       const res = await updateWalletPass({
         data: {
           slug: business.business_slug,
@@ -734,6 +765,7 @@ export function CashierTerminal() {
           serial: activePass.serial,
           action,
           count,
+          idempotencyKey,
           amountSar: action === "points" ? amountSar : undefined,
           templateId: business.template_id,
           brandColor: business.brand_color,
@@ -754,6 +786,9 @@ export function CashierTerminal() {
         toast.error(res.error || (ar ? "تعذر تسجيل العملية" : "Could not record action"));
         return;
       }
+
+      // Operation recorded in DB — clear pending idempotency key so next action gets a fresh one
+      pendingOpRef.current = null;
 
       const nextStamps =
         res.stamps ?? (action === "stamp" ? activePass.stamps + count : activePass.stamps);
@@ -824,6 +859,7 @@ export function CashierTerminal() {
   }
 
   function handleNextCustomer() {
+    pendingOpRef.current = null;
     setActivePass(null);
     setManualInput("");
     if (activeMode === "camera") {
