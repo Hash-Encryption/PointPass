@@ -36,6 +36,21 @@ export function resolveStampIcon(
   if (combined.includes("🚗") || combined.includes("car") || combined.includes("#082f49")) {
     return "car";
   }
+  if (combined.includes("🩺") || combined.includes("clinic") || combined.includes("health")) {
+    return "clinic";
+  }
+  if (combined.includes("🏋") || combined.includes("fitness") || combined.includes("gym")) {
+    return "fitness";
+  }
+  if (combined.includes("💆") || combined.includes("spa") || combined.includes("massage")) {
+    return "spa";
+  }
+  if (combined.includes("💅") || combined.includes("nail") || combined.includes("#2e1065")) {
+    return "nails";
+  }
+  if (combined.includes("🛍") || combined.includes("retail") || combined.includes("#431407")) {
+    return "retail";
+  }
   if (combined.includes("🎁") || combined.includes("gift")) {
     return "gift";
   }

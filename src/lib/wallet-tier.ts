@@ -7,7 +7,20 @@ export type PassTierMode = WalletTierMode;
 export type StampIconKey = string;
 export type StripStyleKey = StripStyle;
 
-export const STAMP_ICONS = ["⭐", "☕", "🍔", "🥐", "✂️", "🚗", "🎁"] as const;
+export const STAMP_ICONS = [
+  "⭐",
+  "☕",
+  "🍔",
+  "🥐",
+  "✂️",
+  "🚗",
+  "🩺",
+  "🏋️",
+  "💆",
+  "💅",
+  "🛍️",
+  "🎁",
+] as const;
 
 export interface PassTemplateMeta {
   baseId: string;
@@ -146,6 +159,11 @@ export const ICON_EMOJI_MAP: Record<string, string> = {
   salon: "✂️",
   car: "🚗",
   carwash: "🚗",
+  clinic: "🩺",
+  fitness: "🏋️",
+  spa: "💆",
+  nails: "💅",
+  retail: "🛍️",
   gift: "🎁",
   star: "⭐",
 };
@@ -156,6 +174,11 @@ export const EMOJI_ICON_MAP: Record<string, string> = {
   "🥐": "bakery",
   "✂️": "salon",
   "🚗": "car",
+  "🩺": "clinic",
+  "🏋️": "fitness",
+  "💆": "spa",
+  "💅": "nails",
+  "🛍️": "retail",
   "🎁": "gift",
   "⭐": "star",
 };
@@ -174,6 +197,11 @@ export type CanonicalStampIconKey =
   | "salon"
   | "car"
   | "carwash"
+  | "clinic"
+  | "fitness"
+  | "spa"
+  | "nails"
+  | "retail"
   | "star"
   | "gift";
 
@@ -186,6 +214,11 @@ export const STAMP_ICON_DEFAULT_REWARDS: Record<CanonicalStampIconKey, Canonical
   salon: { en: "Free Haircut & Styling ✂️", ar: "حلاقة وتصفيف مجاني ✂️" },
   car: { en: "Free Full Car Wash 🚗", ar: "غسيل سيارة مجاني شامل 🚗" },
   carwash: { en: "Free Full Car Wash 🚗", ar: "غسيل سيارة مجاني شامل 🚗" },
+  clinic: { en: "Free Follow-up Consultation 🩺", ar: "استشارة أو كشفية مجانية 🩺" },
+  fitness: { en: "Free Personal Training Session 🏋️", ar: "جلسة تدريب مجانية 🏋️" },
+  spa: { en: "Free Express Massage Session 💆", ar: "جلسة مساج مجانية 💆" },
+  nails: { en: "Free Classic Manicure 💅", ar: "جلسة مناكير مجانية 💅" },
+  retail: { en: "25 SAR Shopping Voucher 🛍️", ar: "خصم 25 ريال على مشترياتك 🛍️" },
   star: { en: "Free VIP Reward ⭐", ar: "مكافأة VIP مجانية ⭐" },
   gift: { en: "Free VIP Reward ⭐", ar: "مكافأة VIP مجانية ⭐" },
 };
@@ -258,6 +291,12 @@ export function emojiToIcon(emojiOrText?: string | null): string {
   if (lower.includes("scissor") || lower.includes("salon") || lower.includes("barber"))
     return "salon";
   if (lower.includes("car")) return "car";
+  if (lower.includes("clinic") || lower.includes("health") || lower.includes("medical"))
+    return "clinic";
+  if (lower.includes("fitness") || lower.includes("gym")) return "fitness";
+  if (lower.includes("spa") || lower.includes("massage")) return "spa";
+  if (lower.includes("nail") || lower.includes("manicure")) return "nails";
+  if (lower.includes("retail") || lower.includes("shop") || lower.includes("store")) return "retail";
   if (lower.includes("gift")) return "gift";
   return "star";
 }
@@ -394,6 +433,21 @@ export function parsePassTemplateMeta(
     } else if (baseId.includes("car")) {
       stampIcon = "car";
       colorPreset = "blue";
+    } else if (baseId.includes("clinic")) {
+      stampIcon = "clinic";
+      colorPreset = "blue";
+    } else if (baseId.includes("fitness")) {
+      stampIcon = "fitness";
+      colorPreset = "dark";
+    } else if (baseId.includes("spa")) {
+      stampIcon = "spa";
+      colorPreset = "green";
+    } else if (baseId.includes("nail")) {
+      stampIcon = "nails";
+      colorPreset = "purple";
+    } else if (baseId.includes("retail")) {
+      stampIcon = "retail";
+      colorPreset = "orange";
     }
   } else if (!hasExplicitPreset && brandColor) {
     colorPreset = nearestFreeColorPreset(brandColor);
@@ -485,6 +539,46 @@ export function resolveRestaurantBranding(params: {
     ) {
       stampIcon = "car";
       if (!hasExplicitPreset) colorPreset = "blue";
+    } else if (
+      combined.includes("🩺") ||
+      combined.includes("clinic") ||
+      combined.includes("عيادة") ||
+      combined.includes("عيادات")
+    ) {
+      stampIcon = "clinic";
+      if (!hasExplicitPreset) colorPreset = "blue";
+    } else if (
+      combined.includes("🏋️") ||
+      combined.includes("fitness") ||
+      combined.includes("gym") ||
+      combined.includes("نادي") ||
+      combined.includes("لياقة")
+    ) {
+      stampIcon = "fitness";
+      if (!hasExplicitPreset) colorPreset = "dark";
+    } else if (
+      combined.includes("💆") ||
+      combined.includes("spa") ||
+      combined.includes("مساج") ||
+      combined.includes("سبا")
+    ) {
+      stampIcon = "spa";
+      if (!hasExplicitPreset) colorPreset = "green";
+    } else if (
+      combined.includes("💅") ||
+      combined.includes("nail") ||
+      combined.includes("مناكير")
+    ) {
+      stampIcon = "nails";
+      if (!hasExplicitPreset) colorPreset = "purple";
+    } else if (
+      combined.includes("🛍️") ||
+      combined.includes("retail") ||
+      combined.includes("تجزئة") ||
+      combined.includes("متاجر")
+    ) {
+      stampIcon = "retail";
+      if (!hasExplicitPreset) colorPreset = "orange";
     } else if (combined.includes("🎁") || combined.includes("gift") || combined.includes("هدية")) {
       stampIcon = "gift";
     }

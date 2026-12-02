@@ -8,6 +8,8 @@ import { useLocale } from "@/lib/i18n";
 import { bootstrapOwnerBusinessFn } from "@/lib/onboarding.functions";
 import { saveOnboardingProgressServerFn } from "@/lib/wallet.functions";
 import { supabase } from "@/lib/supabase";
+import { CURATED_TEMPLATES } from "./LoyaltySetupStep";
+import { parsePassTemplateMeta } from "@/lib/wallet-tier";
 
 interface BusinessSetupStepProps {
   initialBusiness?: {
@@ -16,6 +18,7 @@ interface BusinessSetupStepProps {
     name_ar: string;
     name_en: string;
     plan: string;
+    template_id?: string | null;
   } | null;
   onSuccess: (business: {
     business_id: string;
@@ -24,8 +27,24 @@ interface BusinessSetupStepProps {
     name_en: string;
     effective_plan: string;
     onboarding_step: string;
+    template_id?: string;
   }) => void;
 }
+
+const STEP1_INDUSTRY_IDS = [
+  "coffee",
+  "burger",
+  "bakery",
+  "salon",
+  "carwash",
+  "clinic",
+  "retail",
+  "other",
+] as const;
+
+const STEP1_INDUSTRIES = STEP1_INDUSTRY_IDS.map(
+  (id) => CURATED_TEMPLATES.find((t) => t.id === id)!,
+);
 
 export function BusinessSetupStep({ initialBusiness, onSuccess }: BusinessSetupStepProps) {
   const { locale } = useLocale();
@@ -34,6 +53,10 @@ export function BusinessSetupStep({ initialBusiness, onSuccess }: BusinessSetupS
   const [nameAr, setNameAr] = useState(initialBusiness?.name_ar ?? "");
   const [nameEn, setNameEn] = useState(initialBusiness?.name_en ?? "");
   const [slug, setSlug] = useState(initialBusiness?.slug ?? "");
+  const [selectedIndustryId, setSelectedIndustryId] = useState<string>(() => {
+    if (!initialBusiness?.template_id) return "other";
+    return parsePassTemplateMeta(initialBusiness.template_id)?.baseId ?? "other";
+  });
   const [isCustomSlug, setIsCustomSlug] = useState(Boolean(initialBusiness?.slug));
   const [showSecondary, setShowSecondary] = useState(
     Boolean(
@@ -124,6 +147,7 @@ export function BusinessSetupStep({ initialBusiness, onSuccess }: BusinessSetupS
           name_en: finalNameEn,
           effective_plan: initialBusiness.plan || "single_location",
           onboarding_step: "loyalty",
+          template_id: selectedIndustryId,
         });
         return;
       }
@@ -157,7 +181,7 @@ export function BusinessSetupStep({ initialBusiness, onSuccess }: BusinessSetupS
         }
 
         toast.success(ar ? "تم إنشاء المتجر بنجاح!" : "Store created successfully!");
-        onSuccess(res.business);
+        onSuccess({ ...res.business, template_id: selectedIndustryId });
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -352,6 +376,46 @@ export function BusinessSetupStep({ initialBusiness, onSuccess }: BusinessSetupS
               ? "الرابط المخصص لصفحة الانضمام وحفظ البطاقة في محفظة Apple Wallet."
               : "Direct link for customers to add your loyalty pass to Apple Wallet."}
           </p>
+        </div>
+
+        {/* Business Category / Industry Card Grid */}
+        <div className="space-y-2 pt-2">
+          <div className="flex items-center justify-between">
+            <Label className="text-xs font-semibold text-zinc-300">
+              {ar ? "نوع النشاط التجاري" : "Business Category"}
+            </Label>
+            <span className="text-[11px] text-zinc-500">
+              {ar ? "يختار لك قالب البطاقة المناسب تلقائياً" : "Pre-configures your card template"}
+            </span>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            {STEP1_INDUSTRIES.map((tpl) => {
+              const selected = selectedIndustryId === tpl.id;
+              return (
+                <button
+                  key={tpl.id}
+                  type="button"
+                  onClick={() => setSelectedIndustryId(tpl.id)}
+                  className={`flex flex-col items-center justify-center text-center rounded-xl border-2 p-3 min-h-[84px] min-w-0 transition-all cursor-pointer ${
+                    selected
+                      ? "border-emerald-500 bg-emerald-500/10 shadow-[0_0_16px_rgba(16,185,129,0.18)] -translate-y-0.5"
+                      : "border-zinc-800 bg-zinc-950/70 hover:border-zinc-700 hover:-translate-y-0.5"
+                  }`}
+                >
+                  <span className="text-2xl mb-1.5 leading-none shrink-0" aria-hidden="true">
+                    {tpl.pillIcon}
+                  </span>
+                  <span
+                    className={`text-xs font-semibold leading-snug break-words w-full ${
+                      selected ? "text-emerald-300" : "text-zinc-200"
+                    }`}
+                  >
+                    {ar ? tpl.labelAr : tpl.labelEn}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
         </div>
       </div>
 

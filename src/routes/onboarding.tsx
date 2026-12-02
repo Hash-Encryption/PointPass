@@ -9,7 +9,7 @@ import { isManager, isCashier, type OperationsAccess } from "@/lib/access";
 import { AuthSignIn } from "@/components/AuthSignIn";
 import { OnboardingLayout, type OnboardingStepKey } from "@/components/onboarding/OnboardingLayout";
 import { BusinessSetupStep } from "@/components/onboarding/BusinessSetupStep";
-import { LoyaltySetupStep } from "@/components/onboarding/LoyaltySetupStep";
+import { CURATED_TEMPLATES, LoyaltySetupStep } from "@/components/onboarding/LoyaltySetupStep";
 import { RewardSetupStep } from "@/components/onboarding/RewardSetupStep";
 import { LaunchStep } from "@/components/onboarding/LaunchStep";
 // Modular onboarding architecture: BusinessSetupStep, PlanSelectionStep, LoyaltySetupStep, RewardSetupStep, MainLocationStep, LaunchStep
@@ -376,32 +376,77 @@ function OnboardingRoute() {
           initialBusiness={createdBusiness}
           onSuccess={(biz) => {
             const defaultStarReward = STAMP_ICON_DEFAULT_REWARDS.star!;
-            setCreatedBusiness((prev) =>
-              prev && prev.id === biz.business_id
-                ? {
-                    ...prev,
-                    slug: biz.slug,
-                    name_ar: biz.name_ar,
-                    name_en: biz.name_en,
-                    plan: biz.effective_plan,
-                  }
-                : {
-                    id: biz.business_id,
-                    slug: biz.slug,
-                    name_ar: biz.name_ar,
-                    name_en: biz.name_en,
-                    plan: biz.effective_plan,
-                    program_type: "stamp",
-                    offer_ar: defaultStarReward.ar,
-                    offer_en: defaultStarReward.en,
-                    brand_color: "#121214",
-                    accent_color: "#10B981",
-                    target_stamps: 8,
-                    sar_per_point: 10,
-                    points_per_reward: 100,
-                    stamp_icon: "⭐",
-                  },
-            );
+            const chosenTemplate =
+              biz.template_id && biz.template_id !== "blank"
+                ? CURATED_TEMPLATES.find((t) => t.id === biz.template_id)
+                : undefined;
+
+            const tplBrandColor = chosenTemplate
+              ? FREE_TIER_PRESETS[chosenTemplate.colorPreset]
+              : "#121214";
+            const tplAccentColor = chosenTemplate?.accent ?? "#10B981";
+            const tplTargetStamps = chosenTemplate?.targetStamps ?? 8;
+            const tplStampIcon = chosenTemplate?.icon ?? "⭐";
+            const tplOfferAr = chosenTemplate?.rewardAr ?? defaultStarReward.ar;
+            const tplOfferEn = chosenTemplate?.rewardEn ?? defaultStarReward.en;
+            const tplId = chosenTemplate
+              ? serializePassTemplateMeta({
+                  baseId: chosenTemplate.id,
+                  stampIcon: tplStampIcon,
+                  stripStyle: "pizzatown",
+                  colorPreset: chosenTemplate.colorPreset,
+                  tierMode: "free",
+                })
+              : null;
+
+            setCreatedBusiness((prev) => {
+              const prevBaseId = prev?.template_id
+                ? parsePassTemplateMeta(prev.template_id).baseId
+                : "blank";
+              const nextBaseId = biz.template_id ?? "blank";
+              const templateChanged = prevBaseId !== nextBaseId;
+
+              if (prev && prev.id === biz.business_id) {
+                return {
+                  ...prev,
+                  slug: biz.slug,
+                  name_ar: biz.name_ar,
+                  name_en: biz.name_en,
+                  plan: biz.effective_plan,
+                  ...(templateChanged && chosenTemplate
+                    ? {
+                        brand_color: tplBrandColor,
+                        accent_color: tplAccentColor,
+                        target_stamps: tplTargetStamps,
+                        stamp_icon: tplStampIcon,
+                        offer_ar: tplOfferAr,
+                        offer_en: tplOfferEn,
+                        template_id: tplId,
+                      }
+                    : templateChanged && nextBaseId === "blank"
+                      ? { template_id: null }
+                      : {}),
+                };
+              }
+
+              return {
+                id: biz.business_id,
+                slug: biz.slug,
+                name_ar: biz.name_ar,
+                name_en: biz.name_en,
+                plan: biz.effective_plan,
+                program_type: "stamp",
+                offer_ar: tplOfferAr,
+                offer_en: tplOfferEn,
+                brand_color: tplBrandColor,
+                accent_color: tplAccentColor,
+                target_stamps: tplTargetStamps,
+                sar_per_point: 10,
+                points_per_reward: 100,
+                stamp_icon: tplStampIcon,
+                template_id: tplId,
+              };
+            });
             // Advance straight to loyalty (skipping manual plan screen)
             setCurrentStep("loyalty");
           }}
