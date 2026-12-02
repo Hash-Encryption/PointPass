@@ -214,7 +214,7 @@ export function BusinessSetupStep({ initialBusiness, onSuccess }: BusinessSetupS
           </h2>
           <p className="text-xs text-zinc-400">
             {ar
-              ? "أدخل اسم متجرك ورابط انضمام العملاء للبدء بتصميم بطاقتك."
+              ? "اكتب اسم متجرك واختر نشاطك عشان نجهّز لك البطاقة."
               : "Enter your store name and customer join link to start designing."}
           </p>
         </div>
@@ -430,7 +430,7 @@ export function BusinessSetupStep({ initialBusiness, onSuccess }: BusinessSetupS
             <Loader2 className="size-4 animate-spin text-zinc-950" />
           ) : (
             <>
-              <span>{ar ? "متابعة لتصميم البطاقة" : "Continue to Card Studio"}</span>
+              <span>{ar ? "التالي: صمّم بطاقتك" : "Continue to Card Studio"}</span>
               <ArrowIcon className="size-4" />
             </>
           )}

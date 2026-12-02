@@ -24,6 +24,7 @@ import {
   resolveRestaurantBranding,
   serializePassTemplateMeta,
   setStoredWalletTier,
+  STAMP_ICONS,
   STRIP_STYLES,
   WALLET_COLOR_PRESETS,
   type StripStyle,
@@ -33,7 +34,6 @@ import {
 import { CURATED_TEMPLATES, type CuratedTemplate } from "@/components/onboarding/LoyaltySetupStep";
 
 const STAMP_COUNTS = [5, 6, 7, 8, 10];
-const STAMP_ICONS = ["⭐", "☕", "🍔", "🥐", "✂️", "🚗", "🎁"];
 import { sendWalletPush } from "@/lib/wallet.functions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -136,7 +136,7 @@ function MerchantDashboard() {
     accent: "#F59E0B",
     headline: "",
     headlineEn: "",
-    subline: "شكراً لولائك",
+    subline: "مكافأتك الجاية على بُعد زيارة",
     sublineEn: "Thanks for your loyalty",
     program: "stamp",
     targetStamps: 9,
@@ -299,7 +299,7 @@ function MerchantDashboard() {
       accent: resolved.accentHex,
       headline: business.offer_ar ?? "",
       headlineEn: business.offer_en ?? "",
-      subline: "شكراً لولائك",
+      subline: "مكافأتك الجاية على بُعد زيارة",
       sublineEn: "Thanks for your loyalty",
       program: business.program_type,
       targetStamps: business.target_stamps ?? 9,

@@ -1,4 +1,5 @@
 import { useState, useMemo } from "react";
+import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { format } from "date-fns";
 import { arSA, enUS } from "date-fns/locale";
@@ -173,9 +174,9 @@ export function OwnerOverview({
         tierMode === "free"
           ? WALLET_COLOR_PRESETS[colorPreset].accent
           : business.accent_color || "#10B981",
-      headline: (ar ? business.offer_ar : business.offer_en) || "مكافأة خاصة 🎁",
+      headline: (ar ? business.offer_ar : business.offer_en) || "مكافأة مجانية 🎁",
       headlineEn: business.offer_en || "Special Reward 🎁",
-      subline: ar ? "شكراً لولائك" : "Thanks for your loyalty",
+      subline: ar ? "مكافأتك الجاية على بُعد زيارة" : "Thanks for your loyalty",
       sublineEn: "Thanks for your loyalty",
       program: business.program_type,
       targetStamps: business.target_stamps ?? 8,
@@ -195,6 +196,44 @@ export function OwnerOverview({
 
   return (
     <div className="space-y-6">
+      {/* MOBILE-FIRST TOP QUICK-ACTION BAR */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 rounded-2xl border border-zinc-800/80 bg-zinc-900/70 backdrop-blur-md p-3.5 shadow-lg">
+        <div className="flex items-center gap-2.5">
+          <div className="size-9 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0">
+            <Zap className="size-4.5" />
+          </div>
+          <div>
+            <p className="text-xs sm:text-sm font-bold text-white leading-tight">
+              {ar ? "إجراءات سريعة للكاشير" : "Quick Store Actions"}
+            </p>
+            <p className="text-[11px] text-zinc-400">
+              {ar ? "امسح بطاقات العملاء أو حمّل باركود الطاولة" : "Scan customer passes or download counter QR"}
+            </p>
+          </div>
+        </div>
+        <div className="grid grid-cols-2 sm:flex items-center gap-2 w-full sm:w-auto">
+          <Button
+            asChild
+            className="h-10 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-bold text-xs sm:text-sm shadow-md shadow-emerald-500/20"
+          >
+            <Link to="/scan">
+              <QrCode className="size-4 me-1.5" />
+              {ar ? "فتح شاشة الكاشير" : "Open Scanner"}
+            </Link>
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={!canvasInstance}
+            onClick={handleDownloadQr}
+            className="h-10 px-4 rounded-xl border-zinc-700 bg-zinc-800/70 hover:bg-zinc-800 text-zinc-100 font-semibold text-xs sm:text-sm"
+          >
+            <Download className="size-4 me-1.5 text-emerald-400" />
+            {ar ? "تحميل QR الطاولة" : "Download QR"}
+          </Button>
+        </div>
+      </div>
+
       {/* 4 HIGH-IMPACT COMMAND CENTER KPI CARDS */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
         {/* KPI 1: Active Wallet Passes */}

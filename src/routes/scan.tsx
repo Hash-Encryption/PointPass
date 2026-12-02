@@ -254,9 +254,17 @@ export function CashierTerminal() {
   // Active Post-Scan Customer Pass Sheet
   const [activePass, setActivePass] = useState<ActivePassSheet | null>(null);
   const [actionInProgress, setActionInProgress] = useState(false);
+  const [stampCooldown, setStampCooldown] = useState(false);
   const isStampingRef = useRef(false);
+  const cooldownTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingOpRef = useRef<{ signature: string; key: string } | null>(null);
   const [amount, setAmount] = useState("");
+
+  useEffect(() => {
+    return () => {
+      if (cooldownTimerRef.current) clearTimeout(cooldownTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -735,7 +743,7 @@ export function CashierTerminal() {
   }
 
   async function handleApplyAction(action: "stamp" | "points" | "redeem", count = 1) {
-    if (isStampingRef.current || actionInProgress) return;
+    if (isStampingRef.current || actionInProgress || (action === "stamp" && stampCooldown)) return;
     if (!activePass || !business || !cashierSession) {
       toast.error(
         ar ? "انتهت جلسة الكاشير. افتح الشاشة مجدداً" : "Cashier session expired. Unlock again",
@@ -806,11 +814,14 @@ export function CashierTerminal() {
       let confirmMsg = "";
       if (action === "stamp") {
         confirmMsg = ar
-          ? `✓ تمت إضافة ${count > 1 ? count + " أختام" : "ختم"}! تم تحديث رصيد Apple Wallet إلى ${nextStamps}/${target}`
+          ? `✓ تم إضافة ${count > 1 ? count + " أختام" : "ختم"}! رصيدك صار ${nextStamps} من ${target}`
           : `✓ +${count} Stamp${count > 1 ? "s" : ""} Added! Apple Wallet pass updated to ${nextStamps}/${target}`;
+        if (cooldownTimerRef.current) clearTimeout(cooldownTimerRef.current);
+        setStampCooldown(true);
+        cooldownTimerRef.current = setTimeout(() => setStampCooldown(false), 2500);
       } else if (action === "redeem") {
         confirmMsg = ar
-          ? "🎉 تم استلام المكافأة بنجاح! تم تجديد البطاقة للدورة القادمة."
+          ? "🎉 تم صرف المكافأة! بالعافية، وتجدّدت البطاقة لختم جديد."
           : "🎉 Reward Redeemed! Card reset for next cycle.";
       } else {
         confirmMsg = ar
@@ -859,6 +870,8 @@ export function CashierTerminal() {
   }
 
   function handleNextCustomer() {
+    if (cooldownTimerRef.current) clearTimeout(cooldownTimerRef.current);
+    setStampCooldown(false);
     pendingOpRef.current = null;
     setActivePass(null);
     setManualInput("");
@@ -1336,61 +1349,89 @@ export function CashierTerminal() {
                         : "Log SAR & Earn Points"}
                   </Button>
                 </div>
-              ) : (
+              ) : (() => {
                 /* Stamp card program */
-                <>
-                  {/* Primary: +1 Stamp */}
+                const isRewardReady = activePass.stamps >= activePass.targetStamps;
+                const stampDisabled = actionInProgress || stampCooldown;
+
+                const redeemButton = isRewardReady ? (
                   <Button
-                    className="h-14 w-full rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-bold text-lg shadow-lg shadow-emerald-500/20 active:scale-[0.99] transition-all"
+                    className="h-14 w-full rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-bold text-base sm:text-lg shadow-lg shadow-amber-500/25 active:scale-[0.99] transition-all"
                     disabled={actionInProgress}
-                    onClick={() => void handleApplyAction("stamp", 1)}
+                    onClick={() => void handleApplyAction("redeem")}
                   >
-                    <Stamp className="me-2 size-6" />
+                    <Gift className="me-2 size-6" />
                     {actionInProgress
                       ? ar
-                        ? "جاري التحديث والمزامنة..."
-                        : "Syncing Wallet..."
+                        ? "جاري تسليم المكافأة..."
+                        : "Redeeming..."
                       : ar
-                        ? "+1 ختم (إضافة ختم)"
-                        : "+1 Stamp"}
+                        ? `🎁 صرف المكافأة (${activePass.offer})`
+                        : `🎁 Redeem Reward (${activePass.offer})`}
                   </Button>
+                ) : null;
 
-                  {/* Quick Multiplier Pills: +2, +3, +5 Stamps */}
-                  <div className="grid grid-cols-3 gap-2">
-                    {[2, 3, 5].map((multiplier) => (
-                      <Button
-                        key={multiplier}
-                        type="button"
-                        variant="secondary"
-                        disabled={actionInProgress}
-                        className="h-11 rounded-xl bg-zinc-800/80 hover:bg-zinc-700 text-zinc-200 border border-zinc-700/60 font-semibold text-xs sm:text-sm active:scale-95"
-                        onClick={() => void handleApplyAction("stamp", multiplier)}
-                      >
-                        <Plus className="size-3.5 me-1 text-emerald-400" />
-                        <span>{ar ? `+${multiplier} أختام` : `+${multiplier} Stamps`}</span>
-                      </Button>
-                    ))}
-                  </div>
-
-                  {/* Reward Redemption Button: Highlighted when unlocked */}
-                  {activePass.stamps >= activePass.targetStamps && (
+                const stampControls = (
+                  <>
                     <Button
-                      className="h-14 w-full rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-bold text-base sm:text-lg shadow-lg shadow-amber-500/25 active:scale-[0.99] transition-all"
-                      disabled={actionInProgress}
-                      onClick={() => void handleApplyAction("redeem")}
+                      variant={isRewardReady ? "outline" : "default"}
+                      className={
+                        isRewardReady
+                          ? "h-11 w-full rounded-xl border-zinc-700 bg-zinc-900/60 hover:bg-zinc-800 text-zinc-300 font-semibold text-sm transition-all"
+                          : "h-14 w-full rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-bold text-lg shadow-lg shadow-emerald-500/20 active:scale-[0.99] transition-all disabled:opacity-60"
+                      }
+                      disabled={stampDisabled}
+                      onClick={() => void handleApplyAction("stamp", 1)}
                     >
-                      <Gift className="me-2 size-6" />
+                      <Stamp className="me-2 size-5" />
                       {actionInProgress
                         ? ar
-                          ? "جاري تسليم المكافأة..."
-                          : "Redeeming..."
-                        : ar
-                          ? `🎁 استلام المكافأة (${activePass.offer})`
-                          : `🎁 Redeem Reward (${activePass.offer})`}
+                          ? "جاري التحديث والمزامنة..."
+                          : "Syncing Wallet..."
+                        : stampCooldown
+                          ? ar
+                            ? "تم الختم ✓ انتظر لحظة..."
+                            : "Stamped ✓ Just a moment..."
+                          : ar
+                            ? "+1 ختم (إضافة ختم)"
+                            : "+1 Stamp"}
                     </Button>
-                  )}
-                </>
-              )}
+
+                    {/* Quick Multiplier Pills: +2, +3, +5 Stamps */}
+                    <div className={`grid grid-cols-3 gap-2 ${isRewardReady ? "opacity-75" : ""}`}>
+                      {[2, 3, 5].map((multiplier) => (
+                        <Button
+                          key={multiplier}
+                          type="button"
+                          variant="secondary"
+                          disabled={stampDisabled}
+                          className="h-11 rounded-xl bg-zinc-800/80 hover:bg-zinc-700 text-zinc-200 border border-zinc-700/60 font-semibold text-xs sm:text-sm active:scale-95"
+                          onClick={() => void handleApplyAction("stamp", multiplier)}
+                        >
+                          <Plus className="size-3.5 me-1 text-emerald-400" />
+                          <span>{ar ? `+${multiplier} أختام` : `+${multiplier} Stamps`}</span>
+                        </Button>
+                      ))}
+                    </div>
+                  </>
+                );
+
+                return isRewardReady ? (
+                  <>
+                    {redeemButton}
+                    <div className="pt-1 space-y-2">
+                      <p className="text-[11px] text-amber-400/90 text-center font-medium">
+                        {ar
+                          ? "البطاقة مكتملة وجاهزة للصرف — أو أضف أختام إضافية:"
+                          : "Card is full & ready to redeem — or add extra stamps:"}
+                      </p>
+                      {stampControls}
+                    </div>
+                  </>
+                ) : (
+                  stampControls
+                );
+              })()}
             </div>
 
             {/* Next Customer 2-Second Loop Button */}
