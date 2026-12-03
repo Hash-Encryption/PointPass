@@ -216,7 +216,7 @@ export const CURATED_TEMPLATES: CuratedTemplate[] = [
   },
 ];
 
-const STAMP_COUNTS = [5, 6, 7, 8, 10];
+const STAMP_COUNTS = [5, 6, 7, 8, 9, 10];
 const STAMP_ICONS = ["⭐", "☕", "🍔", "🥐", "✂️", "🚗", "🩺", "🏋️", "💆", "💅", "🛍️", "🎁"];
 
 interface LoyaltySetupStepProps {
@@ -231,6 +231,7 @@ interface LoyaltySetupStepProps {
   initialOfferAr?: string;
   initialOfferEn?: string;
   initialTemplateId?: string | null;
+  isPro?: boolean;
   onSuccess?: (config: {
     program: ProgramType;
     brandColor: string;
@@ -261,6 +262,7 @@ export function LoyaltySetupStep({
   initialOfferAr = "",
   initialOfferEn = "",
   initialTemplateId = null,
+  isPro = false,
   onSuccess,
   onBack,
   values,
@@ -276,13 +278,13 @@ export function LoyaltySetupStep({
     : null;
   const initialDefaultReward = getDefaultRewardForStampIcon(values?.stampIcon ?? initialStampIcon);
 
-  const [tierMode, setTierMode] = useState<WalletTierMode>(
-    () => values?.tierMode ?? parsedInitialMeta?.tierMode ?? getStoredWalletTier(),
+  const [tierMode, setTierMode] = useState<WalletTierMode>(() =>
+    isPro ? (values?.tierMode ?? parsedInitialMeta?.tierMode ?? getStoredWalletTier()) : "free",
   );
   const [activeTemplateId, setActiveTemplateId] = useState<string>(
     () => values?.baseTemplateId ?? parsedInitialMeta?.baseId ?? "blank",
   );
-  const [program] = useState<ProgramType>(initialProgram);
+  const [program] = useState<ProgramType>("stamp");
   const [brandColor, setBrandColor] = useState(() => values?.brandColor ?? initialBrandColor);
   const [accentColor, setAccentColor] = useState(initialAccentColor);
   const [colorPreset, setColorPreset] = useState<WalletColorPreset>(
@@ -335,6 +337,14 @@ export function LoyaltySetupStep({
   }
 
   function handleTierModeToggle(mode: PassTierMode) {
+    if (mode === "pro" && !isPro) {
+      toast.info(
+        ar
+          ? "ميزة استوديو برو ستتوفر قريباً ضمن الباقة الاحترافية."
+          : "Pro Studio will be available soon on the Pro plan.",
+      );
+      return;
+    }
     if (mode === "free") {
       const syncedPreset = nearestFreeColorPreset(brandColor);
       setTierMode("free");
@@ -514,14 +524,22 @@ export function LoyaltySetupStep({
           </button>
           <button
             type="button"
+            disabled={!isPro}
             onClick={() => handleTierModeToggle("pro")}
-            className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition ${
-              !isFree
-                ? "bg-amber-500 text-zinc-950 font-bold shadow-xs"
-                : "text-zinc-400 hover:text-zinc-200"
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition ${
+              !isPro
+                ? "text-zinc-500 cursor-not-allowed opacity-80"
+                : !isFree
+                  ? "bg-amber-500 text-zinc-950 font-bold shadow-xs"
+                  : "text-zinc-400 hover:text-zinc-200"
             }`}
           >
-            {ar ? "استوديو برو ✨" : "Pro Studio ✨"}
+            <span>{ar ? "استوديو برو" : "Pro Studio"}</span>
+            {!isPro && (
+              <span className="rounded-full bg-amber-500/15 border border-amber-500/30 px-1.5 py-0.5 text-[10px] font-bold text-amber-400">
+                {ar ? "Pro — قريباً" : "Pro — Coming Soon"}
+              </span>
+            )}
           </button>
         </div>
       </div>
@@ -658,7 +676,7 @@ export function LoyaltySetupStep({
               <Label className="text-xs font-semibold text-zinc-300">
                 {ar ? "رمز الختم" : "Stamp Icon"}
               </Label>
-              <div className="flex gap-1.5 overflow-x-auto no-scrollbar py-0.5">
+              <div className="flex flex-wrap gap-2 py-0.5">
                 {STAMP_ICONS.map((ic) => (
                   <button
                     type="button"

@@ -336,7 +336,7 @@ export function BusinessSetupStep({ initialBusiness, onSuccess }: BusinessSetupS
                   placeholder="مثال: مقهى الركن الهادئ"
                   maxLength={120}
                   dir="rtl"
-                  className="bg-zinc-950 border border-zinc-800 focus:border-emerald-500 rounded-xl px-4 py-3 text-white placeholder-zinc-500 text-sm h-11 transition-colors"
+                  className="text-right bg-zinc-950 border border-zinc-800 focus:border-emerald-500 rounded-xl px-4 py-3 text-white placeholder-zinc-500 text-sm h-11 transition-colors"
                 />
               </div>
             )}

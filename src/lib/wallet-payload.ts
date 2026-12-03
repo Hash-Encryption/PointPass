@@ -84,9 +84,11 @@ export function resolveColorPreset(
   return nearestFreeColorPreset(brandColor);
 }
 
+const RAW_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /**
  * Builds a 100% Free-tier-compliant pass payload for Apple Wallet and Google Wallet.
- * Features a visual emoji stamp progress bar, header counter, visible serial code, and clean 2-column secondary fields.
+ * Features a visual emoji stamp progress bar, header counter, and clean 2-column secondary fields.
  */
 export function buildBaselineWalletPassPayload(state: WalletPassState): Record<string, unknown> {
   const isPoints = state.programType === "points";
@@ -133,11 +135,6 @@ export function buildBaselineWalletPassPayload(state: WalletPassState): Record<s
         label: "REWARD",
         value: state.offer || "Points Reward",
       },
-      {
-        key: "pass_code",
-        label: "PASS CODE",
-        value: state.serial,
-      },
     ];
   } else if (isCoupon) {
     headerFields = [
@@ -160,11 +157,6 @@ export function buildBaselineWalletPassPayload(state: WalletPassState): Record<s
         key: "details",
         label: "DETAILS",
         value: "Scan at counter to redeem & unlock stamp card",
-      },
-      {
-        key: "pass_code",
-        label: "PASS CODE",
-        value: state.serial,
       },
     ];
   } else {
@@ -191,7 +183,7 @@ export function buildBaselineWalletPassPayload(state: WalletPassState): Record<s
     primaryFields = [
       {
         key: "stamps_progress",
-        label: `STAMP PROGRESS ${emoji}`,
+        label: "STAMP PROGRESS",
         value: progressValue,
         changeMessage: "You now have %@ stamps",
       },
@@ -208,11 +200,6 @@ export function buildBaselineWalletPassPayload(state: WalletPassState): Record<s
         label: "REWARD",
         value: state.offer || "Special Reward",
       },
-      {
-        key: "pass_code",
-        label: "PASS CODE",
-        value: state.serial,
-      },
     ];
   }
 
@@ -228,9 +215,11 @@ export function buildBaselineWalletPassPayload(state: WalletPassState): Record<s
     },
   ];
 
+  const isRawUuid = RAW_UUID_RE.test(state.serial.trim());
+
   const payload: Record<string, unknown> = {
     barcodeValue: state.serial,
-    barcodeAltText: state.serial,
+    ...(isRawUuid ? {} : { barcodeAltText: state.serial }),
     barcodeFormat: "QR",
     logoText,
     description: `Loyalty card for ${state.businessName}`,
@@ -290,10 +279,6 @@ export function buildWalletPassPayload(state: WalletPassState): Record<string, u
           },
         ]
       : []),
-    {
-      label: "PASS CODE",
-      value: state.serial,
-    },
   ];
 
   const backFields = [
@@ -312,9 +297,11 @@ export function buildWalletPassPayload(state: WalletPassState): Record<string, u
   const rawName = (state.businessName || "Loyalty Pass").trim();
   const logoText = emoji && !rawName.startsWith(emoji) ? `${emoji} ${rawName}` : rawName;
 
+  const isRawUuid = RAW_UUID_RE.test(state.serial.trim());
+
   const payload: Record<string, unknown> = {
     barcodeValue: state.serial,
-    barcodeAltText: state.serial,
+    ...(isRawUuid ? {} : { barcodeAltText: state.serial }),
     barcodeFormat: "QR",
     logoText,
     description: `Loyalty card for ${state.businessName}`,

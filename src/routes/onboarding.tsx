@@ -19,6 +19,7 @@ import {
   FREE_TIER_PRESETS,
   getDefaultRewardForStampIcon,
   iconToEmoji,
+  isProPlan,
   nearestFreeColorPreset,
   parsePassTemplateMeta,
   serializePassTemplateMeta,
@@ -467,6 +468,7 @@ function OnboardingRoute() {
           initialOfferAr={createdBusiness.offer_ar}
           initialOfferEn={createdBusiness.offer_en}
           initialTemplateId={createdBusiness.template_id ?? null}
+          isPro={isProPlan(createdBusiness.plan)}
           onSuccess={(config) => {
             setCreatedBusiness((prev) =>
               prev

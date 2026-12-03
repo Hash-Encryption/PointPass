@@ -554,7 +554,13 @@ export function OwnerOverview({
                 </h3>
               </div>
               <span className="text-[11px] font-mono text-zinc-400">
-                {tierMode === "pro" ? "Pro Retina" : "Free 2-Col"}
+                {tierMode === "pro"
+                  ? ar
+                    ? "استوديو برو"
+                    : "Pro Studio"
+                  : ar
+                    ? "الباقة المجانية"
+                    : "Free Tier"}
               </span>
             </div>
 

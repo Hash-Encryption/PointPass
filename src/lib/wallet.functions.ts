@@ -15,13 +15,17 @@ import {
   type WalletPassState,
 } from "@/lib/wallet-payload";
 import {
+  FREE_TIER_PRESETS,
   generateNumericPassCode,
   iconToEmoji,
+  isProPlan,
+  nearestFreeColorPreset,
   normalizeCashierLookupQuery,
   normalizePhoneNumber as normalizeCustomerPhoneTier,
   parsePassTemplateMeta,
   resolveRestaurantBranding,
   serializePassTemplateMeta,
+  WALLET_COLOR_PRESETS,
 } from "@/lib/wallet-tier";
 import { generateStampStripDataUri } from "@/lib/strip-generator";
 import { captureAppError } from "@/lib/observability";
@@ -1327,7 +1331,7 @@ export const sendWalletPush = createServerFn({ method: "POST" })
     const { data: business, error: businessError } = await supabase
       .from("businesses")
       .select(
-        "id,owner_id,name_ar,name_en,offer_en,target_stamps,brand_color,accent_color,logo_url,offer_ar,custom_domain,template_id",
+        "id,owner_id,plan,name_ar,name_en,offer_en,target_stamps,brand_color,accent_color,logo_url,offer_ar,custom_domain,template_id",
       )
       .eq("id", data.businessId)
       .eq("slug", data.slug)
@@ -1336,6 +1340,10 @@ export const sendWalletPush = createServerFn({ method: "POST" })
 
     if (businessError || !business || business.owner_id !== user.id) {
       throw new Error("You cannot send campaigns for this business");
+    }
+
+    if (!isProPlan((business as { plan?: string | null }).plan)) {
+      throw new Error("Pro plan is required to send push campaigns.");
     }
 
     const rawTemplateId: string | null =
@@ -1634,25 +1642,55 @@ export const saveOnboardingProgressServerFn = createServerFn({ method: "POST" })
       }
     }
 
+    // Enforce punch-card ("stamp") mode and Free-tier limits for non-Pro plans
+    let businessPlan: string | null = null;
+    if (targetBusinessId) {
+      const { data: bizPlanRow } = await dbClient
+        .from("businesses")
+        .select("plan")
+        .eq("id", targetBusinessId)
+        .maybeSingle();
+      businessPlan = (bizPlanRow as { plan?: string | null } | null)?.plan ?? null;
+    }
+
+    const isPro = isProPlan(businessPlan);
+    const effectiveTierMode = isPro && data.tierMode === "pro" ? "pro" : "free";
+    const syncedPreset =
+      data.colorPreset ??
+      (data.brandColor ? nearestFreeColorPreset(data.brandColor) : undefined);
+
+    const effectiveBrandColor =
+      effectiveTierMode === "free" && syncedPreset
+        ? FREE_TIER_PRESETS[syncedPreset]
+        : effectiveTierMode === "free" && data.brandColor
+          ? FREE_TIER_PRESETS[nearestFreeColorPreset(data.brandColor)]
+          : data.brandColor;
+
+    const effectiveAccentColor =
+      effectiveTierMode === "free" && syncedPreset
+        ? WALLET_COLOR_PRESETS[syncedPreset].accent
+        : effectiveTierMode === "free" && data.accentColor
+          ? WALLET_COLOR_PRESETS[nearestFreeColorPreset(effectiveBrandColor)].accent
+          : data.accentColor;
+
     const resolvedTemplateId =
-      data.templateId ??
-      (data.stampIcon || data.stripStyle || data.colorPreset || data.tierMode
+      data.stampIcon || data.stripStyle || data.colorPreset || data.tierMode
         ? serializePassTemplateMeta({
             baseId: data.baseTemplateId ?? "blank",
             stampIcon: data.stampIcon,
-            stripStyle: data.stripStyle,
-            colorPreset: data.colorPreset,
-            tierMode: data.tierMode,
-            brandColor: data.brandColor,
+            stripStyle: effectiveTierMode === "pro" ? data.stripStyle : "pizzatown",
+            colorPreset: syncedPreset,
+            tierMode: effectiveTierMode,
+            brandColor: effectiveBrandColor,
           })
-        : undefined);
+        : data.templateId;
 
     const businessUpdates: Record<string, unknown> = {};
     if (data.nameEn !== undefined) businessUpdates["name_en"] = data.nameEn.trim();
     if (data.nameAr !== undefined) businessUpdates["name_ar"] = data.nameAr.trim();
-    if (data.programType !== undefined) businessUpdates["program_type"] = data.programType;
-    if (data.brandColor !== undefined) businessUpdates["brand_color"] = data.brandColor;
-    if (data.accentColor !== undefined) businessUpdates["accent_color"] = data.accentColor;
+    if (data.programType !== undefined) businessUpdates["program_type"] = "stamp";
+    if (effectiveBrandColor !== undefined) businessUpdates["brand_color"] = effectiveBrandColor;
+    if (effectiveAccentColor !== undefined) businessUpdates["accent_color"] = effectiveAccentColor;
     if (resolvedTemplateId !== undefined) businessUpdates["template_id"] = resolvedTemplateId;
     if (data.targetStamps !== undefined) businessUpdates["target_stamps"] = data.targetStamps;
     if (data.offerEn !== undefined) businessUpdates["offer_en"] = data.offerEn;

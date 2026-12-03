@@ -2,6 +2,14 @@ export type WalletTierMode = "free" | "pro";
 export type StripStyle = "pizzatown" | "nails_white" | "linear_dark";
 export type WalletColorPreset = "dark" | "blue" | "green" | "red" | "purple" | "orange";
 
+/**
+ * Authoritative Pro entitlement check.
+ * Only explicit "pro" business plans unlock Pro Studio, custom hex/logo, push, and geofence.
+ */
+export function isProPlan(plan?: string | null): boolean {
+  return (plan ?? "").trim().toLowerCase() === "pro";
+}
+
 export type FreeColorPresetKey = WalletColorPreset;
 export type PassTierMode = WalletTierMode;
 export type StampIconKey = string;

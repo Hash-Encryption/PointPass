@@ -19,6 +19,7 @@ import { PASS_TEMPLATES, autoContrast, type ProgramType } from "@/constants/defa
 import {
   FREE_TIER_PRESETS,
   getStoredWalletTier,
+  isProPlan,
   nearestFreeColorPreset,
   parsePassTemplateMeta,
   resolveRestaurantBranding,
@@ -33,7 +34,7 @@ import {
 } from "@/lib/wallet-tier";
 import { CURATED_TEMPLATES, type CuratedTemplate } from "@/components/onboarding/LoyaltySetupStep";
 
-const STAMP_COUNTS = [5, 6, 7, 8, 10];
+const STAMP_COUNTS = [5, 6, 7, 8, 9, 10];
 import { sendWalletPush } from "@/lib/wallet.functions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -56,6 +57,7 @@ import {
   Globe,
   LayoutDashboard,
   Loader2,
+  Lock,
   LogOut,
   QrCode,
   ShieldAlert,
@@ -107,6 +109,7 @@ type Business = {
   geo_text_ar: string | null;
   geo_text_en: string | null;
   template_id?: string | null;
+  plan?: string | null;
 };
 
 function MerchantDashboard() {
@@ -218,7 +221,7 @@ function MerchantDashboard() {
       Boolean(user) && adminRoleQuery.isSuccess && adminRoleQuery.data?.role !== "super_admin",
     queryFn: async () => {
       const columns =
-        "id,slug,name_ar,name_en,logo_url,brand_color,accent_color,program_type,offer_ar,offer_en,target_stamps,sar_per_point,points_per_reward,latitude,longitude,geo_text_ar,geo_text_en,template_id";
+        "id,slug,name_ar,name_en,logo_url,brand_color,accent_color,program_type,offer_ar,offer_en,target_stamps,sar_per_point,points_per_reward,latitude,longitude,geo_text_ar,geo_text_en,template_id,plan";
 
       const { data: owned, error } = await supabase
         .from("businesses")
@@ -255,6 +258,8 @@ function MerchantDashboard() {
 
   const businesses = businessesQuery.data ?? [];
   const business = businesses.find((item) => item.id === businessId) ?? businesses[0] ?? null;
+  const isPro = isProPlan(business?.plan);
+  const effectiveTierMode: WalletTierMode = isPro ? tierMode : "free";
 
   const joinUrl =
     typeof window !== "undefined"
@@ -271,7 +276,7 @@ function MerchantDashboard() {
   useEffect(() => {
     if (!business) return;
     if (!businessId) setBusinessId(business.id);
-    setProgram(business.program_type);
+    setProgram("stamp");
     const meta = parsePassTemplateMeta(business.template_id, business.brand_color);
     const resolved = resolveRestaurantBranding({
       brandColor: business.brand_color,
@@ -287,9 +292,7 @@ function MerchantDashboard() {
     setStripStyle(resolved.stripStyle);
     setColorPreset(resolved.colorPreset);
     setActiveTemplateId(meta.baseId || "blank");
-    if (business.template_id?.includes("tier-")) {
-      setTierMode(resolved.tierMode);
-    }
+    setTierMode(isProPlan(business.plan) && business.template_id?.includes("tier-") ? resolved.tierMode : "free");
 
     setDesign({
       businessName: business.name_ar,
@@ -301,7 +304,7 @@ function MerchantDashboard() {
       headlineEn: business.offer_en ?? "",
       subline: "مكافأتك الجاية على بُعد زيارة",
       sublineEn: "Thanks for your loyalty",
-      program: business.program_type,
+      program: "stamp",
       targetStamps: business.target_stamps ?? 9,
       sarPerPoint: business.sar_per_point ?? 10,
       pointsPerReward: business.points_per_reward,
@@ -483,17 +486,8 @@ function MerchantDashboard() {
 
   async function saveDesign() {
     if (!business) return;
-    if (
-      program === "points" &&
-      (!Number.isInteger(design.pointsPerReward) || design.pointsPerReward <= 0)
-    ) {
-      toast.error(
-        ar ? "أدخل حداً صحيحاً موجباً للمكافأة" : "Enter a positive whole-number reward threshold",
-      );
-      return;
-    }
     let logoUrl = business.logo_url;
-    if (logoFile) {
+    if (logoFile && isPro) {
       const extension = logoFile.name.split(".").pop()?.toLowerCase() || "png";
       const path = `${business.id}/logo-${Date.now()}.${extension}`;
       const { error: uploadError } = await supabase.storage
@@ -506,23 +500,24 @@ function MerchantDashboard() {
       logoUrl = supabase.storage.from("business-assets").getPublicUrl(path).data.publicUrl;
     }
     const syncedPreset: WalletColorPreset =
-      tierMode === "pro" ? nearestFreeColorPreset(design.background) : colorPreset;
+      effectiveTierMode === "pro" ? nearestFreeColorPreset(design.background) : colorPreset;
     const effectiveBrandColor =
-      tierMode === "free" ? FREE_TIER_PRESETS[syncedPreset] : design.background;
+      effectiveTierMode === "free" ? FREE_TIER_PRESETS[syncedPreset] : design.background;
     const effectiveAccentColor =
-      tierMode === "free" ? WALLET_COLOR_PRESETS[syncedPreset].accent : design.accent;
+      effectiveTierMode === "free" ? WALLET_COLOR_PRESETS[syncedPreset].accent : design.accent;
 
     const metaString = serializePassTemplateMeta({
       baseId: activeTemplateId,
       stampIcon,
-      stripStyle,
+      stripStyle: effectiveTierMode === "pro" ? stripStyle : "pizzatown",
       colorPreset: syncedPreset,
-      tierMode,
+      tierMode: effectiveTierMode,
       brandColor: effectiveBrandColor,
     });
 
     setColorPreset(syncedPreset);
-    setStoredWalletTier(tierMode);
+    setTierMode(effectiveTierMode);
+    setStoredWalletTier(effectiveTierMode);
 
     await updateBusiness(
       {
@@ -531,7 +526,7 @@ function MerchantDashboard() {
         logo_url: logoUrl,
         brand_color: effectiveBrandColor,
         accent_color: effectiveAccentColor,
-        program_type: program,
+        program_type: "stamp",
         offer_ar: design.headline,
         offer_en: design.headlineEn,
         target_stamps: design.targetStamps,
@@ -548,6 +543,12 @@ function MerchantDashboard() {
 
   async function saveReminder(key: "d14" | "d30" | "d60", enabled: boolean) {
     if (!business) return;
+    if (!isPro) {
+      toast.info(
+        ar ? "التذكيرات التلقائية متاحة في باقة Pro قريباً." : "Automated reminders are Pro — Coming Soon.",
+      );
+      return;
+    }
     const next = { ...reminders, [key]: enabled };
     setReminders(next);
     const { error } = await supabase.from("business_automations").upsert({
@@ -567,6 +568,12 @@ function MerchantDashboard() {
 
   async function broadcast(segment: "all" | "inactive_14" | "inactive_30" | "inactive_60") {
     if (!business) return;
+    if (!isPro) {
+      toast.info(
+        ar ? "حملات الإشعارات متاحة في باقة Pro قريباً." : "Push campaigns are Pro — Coming Soon.",
+      );
+      return;
+    }
     setSending(true);
     try {
       const {
@@ -767,7 +774,7 @@ function MerchantDashboard() {
                 <h1 className="font-extrabold text-white text-base tracking-tight truncate max-w-[180px] sm:max-w-none">
                   {ar ? business.name_ar : business.name_en}
                 </h1>
-                {tierMode === "pro" ? (
+                {effectiveTierMode === "pro" ? (
                   <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-500/10 text-amber-400 border border-amber-500/20 shadow-xs">
                     <Zap className="size-3" />
                     Pro Studio
@@ -892,6 +899,12 @@ function MerchantDashboard() {
                 >
                   <Sparkles className="me-1.5 size-4 text-amber-400" />
                   {ar ? "الحملات والإشعارات" : "Campaigns & Push"}
+                  {!isPro && (
+                    <span className="ms-1.5 inline-flex items-center gap-0.5 rounded-full bg-amber-500/15 border border-amber-500/30 px-1.5 py-0.5 text-[10px] font-bold text-amber-400">
+                      <Lock className="size-2.5" />
+                      Pro
+                    </span>
+                  )}
                 </TabsTrigger>
               )}
               <TabsTrigger
@@ -921,7 +934,7 @@ function MerchantDashboard() {
                 ar={ar}
                 onNavigateTab={(tab) => setActiveTab(tab)}
                 design={design}
-                tierMode={tierMode}
+                tierMode={effectiveTierMode}
                 colorPreset={colorPreset}
                 stripStyle={stripStyle}
                 stampIcon={stampIcon}
@@ -993,14 +1006,14 @@ function MerchantDashboard() {
                     >
                       <button
                         type="button"
-                        aria-pressed={tierMode === "free"}
+                        aria-pressed={effectiveTierMode === "free"}
                         onClick={() => {
                           setColorPreset(nearestFreeColorPreset(design.background));
                           setTierMode("free");
                           setStoredWalletTier("free");
                         }}
                         className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                          tierMode === "free"
+                          effectiveTierMode === "free"
                             ? "bg-background text-emerald-600 dark:text-emerald-400 shadow-xs border border-emerald-500/30"
                             : "text-muted-foreground hover:text-foreground"
                         }`}
@@ -1010,19 +1023,28 @@ function MerchantDashboard() {
                       </button>
                       <button
                         type="button"
-                        aria-pressed={tierMode === "pro"}
+                        disabled={!isPro}
+                        aria-pressed={effectiveTierMode === "pro"}
                         onClick={() => {
+                          if (!isPro) return;
                           setTierMode("pro");
                           setStoredWalletTier("pro");
                         }}
-                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                          tierMode === "pro"
-                            ? "bg-background text-amber-600 dark:text-amber-400 shadow-xs border border-amber-500/30"
-                            : "text-muted-foreground hover:text-foreground"
+                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                          !isPro
+                            ? "text-muted-foreground/70 cursor-not-allowed opacity-80"
+                            : effectiveTierMode === "pro"
+                              ? "bg-background text-amber-600 dark:text-amber-400 shadow-xs border border-amber-500/30 cursor-pointer"
+                              : "text-muted-foreground hover:text-foreground cursor-pointer"
                         }`}
                       >
                         <Zap className="size-3.5" />
                         <span>{ar ? "استوديو برو" : "Pro Studio"}</span>
+                        {!isPro && (
+                          <span className="rounded-full bg-amber-500/15 border border-amber-500/30 px-1.5 py-0.5 text-[10px] font-bold text-amber-400">
+                            {ar ? "Pro — قريباً" : "Pro — Coming Soon"}
+                          </span>
+                        )}
                       </button>
                     </div>
                   </div>
@@ -1084,30 +1106,6 @@ function MerchantDashboard() {
                     </div>
                   </div>
 
-                  {/* Programs Selector */}
-                  <div>
-                    <Label className="mb-2 block text-xs font-semibold">{t("programs")}</Label>
-                    <div className="flex flex-wrap gap-2">
-                      {(["stamp", "points", "coupon_morph"] as ProgramType[]).map((p) => (
-                        <Button
-                          key={p}
-                          size="sm"
-                          variant={program === p ? "default" : "outline"}
-                          onClick={() => applyProgram(p)}
-                        >
-                          {ar ? PASS_TEMPLATES[p].name.ar : PASS_TEMPLATES[p].name.en}
-                        </Button>
-                      ))}
-                    </div>
-                    {program === "coupon_morph" ? (
-                      <p className="mt-2 text-xs text-muted-foreground">
-                        {ar
-                          ? "تُستهلك قسيمة الخصم عند أول استبدال ناجح، ثم تصبح بطاقة أختام دائمة."
-                          : "The introductory coupon is consumed on its first valid redemption, then becomes a permanent stamp card."}
-                      </p>
-                    ) : null}
-                  </div>
-
                   {/* Business Names & Headlines */}
                   <div className="grid gap-3 sm:grid-cols-2">
                     <div>
@@ -1116,6 +1114,8 @@ function MerchantDashboard() {
                       </Label>
                       <Input
                         id="nameAr"
+                        dir="rtl"
+                        className="text-right"
                         value={design.businessName}
                         onChange={(e) => setDesign({ ...design, businessName: e.target.value })}
                       />
@@ -1136,6 +1136,8 @@ function MerchantDashboard() {
                       </Label>
                       <Input
                         id="headAr"
+                        dir="rtl"
+                        className="text-right"
                         value={design.headline}
                         onChange={(e) => setDesign({ ...design, headline: e.target.value })}
                       />
@@ -1185,7 +1187,7 @@ function MerchantDashboard() {
                           <Label className="text-xs font-semibold">
                             {ar ? "رمز الختم" : "Stamp Icon"}
                           </Label>
-                          <div className="flex gap-1.5 overflow-x-auto no-scrollbar py-0.5">
+                          <div className="flex flex-wrap gap-2 py-0.5">
                             {STAMP_ICONS.map((ic) => (
                               <button
                                 type="button"
@@ -1205,7 +1207,7 @@ function MerchantDashboard() {
                       </div>
 
                       {/* Mode-Specific Color & Style Controls */}
-                      {tierMode === "free" ? (
+                      {effectiveTierMode === "free" ? (
                         /* Free Mode: 6 Official Wallet Presets */
                         <div className="space-y-3 bg-muted/30 p-4 rounded-2xl border border-border">
                           <div className="flex items-center justify-between">
@@ -1236,9 +1238,18 @@ function MerchantDashboard() {
                                       setColorPreset(key);
                                       setActiveTemplateId("custom");
                                     }}
+                                    style={
+                                      isSelected
+                                        ? {
+                                            borderColor: preset.hex,
+                                            backgroundColor: `${preset.hex}1a`,
+                                            boxShadow: `0 0 0 1px ${preset.hex}55`,
+                                          }
+                                        : undefined
+                                    }
                                     className={`flex items-center gap-2.5 p-2.5 rounded-xl border text-start transition-all ${
                                       isSelected
-                                        ? "border-primary bg-accent text-accent-foreground ring-1 ring-primary/40 shadow-xs"
+                                        ? "text-foreground shadow-xs"
                                         : "border-border bg-card text-muted-foreground hover:border-border/80 hover:text-foreground"
                                     }`}
                                   >
@@ -1478,7 +1489,13 @@ function MerchantDashboard() {
                       {ar ? "معاينة حية مزدوجة" : "Live dual preview"}
                     </h2>
                     <span className="text-xs text-muted-foreground font-mono">
-                      {tierMode === "free" ? "Free 2-Col Emoji" : "Pro 1080x360 Strip"}
+                      {effectiveTierMode === "free"
+                        ? ar
+                          ? "الباقة المجانية"
+                          : "Free Tier"
+                        : ar
+                          ? "استوديو برو"
+                          : "Pro Studio"}
                     </span>
                   </div>
                   <PassPreview
@@ -1486,16 +1503,16 @@ function MerchantDashboard() {
                       ...design,
                       headline: ar ? design.headline : design.headlineEn,
                       background:
-                        tierMode === "free"
+                        effectiveTierMode === "free"
                           ? WALLET_COLOR_PRESETS[colorPreset].hex
                           : design.background,
                       accent:
-                        tierMode === "free"
+                        effectiveTierMode === "free"
                           ? WALLET_COLOR_PRESETS[colorPreset].accent
                           : design.accent,
                       stampIcon,
                       stripStyle,
-                      tierMode,
+                      tierMode: effectiveTierMode,
                       colorPreset,
                       progress: design.progress || 1,
                     }}
@@ -1562,7 +1579,7 @@ function MerchantDashboard() {
                   <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-900 dark:text-amber-200 space-y-1">
                     <div className="flex items-center gap-2 font-semibold">
                       <span className="inline-flex items-center rounded-full border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide">
-                        {ar ? "قريباً" : "Coming Soon"}
+                        {ar ? "Pro — قريباً" : "Pro — Coming Soon"}
                       </span>
                       <span>
                         {ar ? "تنبيهات شاشة القفل الجغرافية" : "Geofence Lock-Screen Alerts"}
@@ -1570,24 +1587,25 @@ function MerchantDashboard() {
                     </div>
                     <p className="leading-relaxed opacity-90">
                       {ar
-                        ? "يمكنك حفظ إحداثيات الموقع ونص التنبيه الآن؛ وستتفعّل تنبيهات شاشة القفل تلقائياً فور إطلاق دعم المحفظة الأصلية."
-                        : "You can save your store coordinates and proximity text now; lock-screen proximity alerts will activate once native wallet support launches."}
+                        ? "ميزة تنبيهات الموقع الجغرافي حصرية لباقة Pro وستتوفر قريباً."
+                        : "Geofence lock-screen alerts are a Pro feature — coming soon."}
                     </p>
                   </div>
                   <div className="grid gap-3 sm:grid-cols-2">
                     <div>
                       <Label htmlFor="lat">{ar ? "خط العرض" : "Latitude"}</Label>
-                      <Input id="lat" value={lat} onChange={(e) => setLat(e.target.value)} />
+                      <Input id="lat" disabled={!isPro} value={lat} onChange={(e) => setLat(e.target.value)} />
                     </div>
                     <div>
                       <Label htmlFor="lng">{ar ? "خط الطول" : "Longitude"}</Label>
-                      <Input id="lng" value={lng} onChange={(e) => setLng(e.target.value)} />
+                      <Input id="lng" disabled={!isPro} value={lng} onChange={(e) => setLng(e.target.value)} />
                     </div>
                   </div>
                   <div>
                     <Label htmlFor="gAr">{ar ? "نص التنبيه (عربي)" : "Proximity text (AR)"}</Label>
                     <Textarea
                       id="gAr"
+                      disabled={!isPro}
                       value={geoAr}
                       onChange={(e) => setGeoAr(e.target.value)}
                       dir="rtl"
@@ -1599,15 +1617,17 @@ function MerchantDashboard() {
                     </Label>
                     <Textarea
                       id="gEn"
+                      disabled={!isPro}
                       value={geoEn}
                       onChange={(e) => setGeoEn(e.target.value)}
                       dir="ltr"
                     />
                   </div>
                   <Button
-                    disabled={saving}
-                    onClick={() =>
-                      updateBusiness(
+                    disabled={!isPro || saving}
+                    onClick={() => {
+                      if (!isPro) return;
+                      void updateBusiness(
                         {
                           latitude: lat ? Number(lat) : null,
                           longitude: lng ? Number(lng) : null,
@@ -1615,8 +1635,8 @@ function MerchantDashboard() {
                           geo_text_en: geoEn,
                         },
                         ar ? "تم حفظ الموقع" : "Location saved",
-                      )
-                    }
+                      );
+                    }}
                   >
                     {saving ? <Loader2 className="size-4 animate-spin" /> : t("save")}
                   </Button>
@@ -1633,13 +1653,21 @@ function MerchantDashboard() {
               {/* Push */}
               <TabsContent value="push" className="mt-4 grid gap-6 lg:grid-cols-2">
                 <div className="panel space-y-4 p-6">
-                  <h2 className="text-lg font-semibold">
-                    {ar ? "حملة فورية" : "Instant broadcast"}
-                  </h2>
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="text-lg font-semibold">
+                      {ar ? "حملة فورية" : "Instant broadcast"}
+                    </h2>
+                    {!isPro && (
+                      <span className="inline-flex items-center rounded-full border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-400">
+                        {ar ? "Pro — قريباً" : "Pro — Coming Soon"}
+                      </span>
+                    )}
+                  </div>
                   <div>
                     <Label htmlFor="pAr">{ar ? "نص الإشعار (عربي)" : "Message (AR)"}</Label>
                     <Textarea
                       id="pAr"
+                      disabled={!isPro}
                       value={pushAr}
                       onChange={(e) => setPushAr(e.target.value)}
                       dir="rtl"
@@ -1649,20 +1677,28 @@ function MerchantDashboard() {
                     <Label htmlFor="pEn">{ar ? "نص الإشعار (إنجليزي)" : "Message (EN)"}</Label>
                     <Textarea
                       id="pEn"
+                      disabled={!isPro}
                       value={pushEn}
                       onChange={(e) => setPushEn(e.target.value)}
                       dir="ltr"
                     />
                   </div>
-                  <Button disabled={sending} onClick={() => broadcast("all")}>
+                  <Button disabled={!isPro || sending} onClick={() => broadcast("all")}>
                     {sending ? "…" : t("send")}
                   </Button>
                 </div>
 
                 <div className="panel space-y-4 p-6">
-                  <h2 className="text-lg font-semibold">
-                    {ar ? "تذكيرات الخمول التلقائية" : "Automated inactivity reminders"}
-                  </h2>
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="text-lg font-semibold">
+                      {ar ? "تذكيرات الخمول التلقائية" : "Automated inactivity reminders"}
+                    </h2>
+                    {!isPro && (
+                      <span className="inline-flex items-center rounded-full border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-400">
+                        {ar ? "Pro — قريباً" : "Pro — Coming Soon"}
+                      </span>
+                    )}
+                  </div>
                   {(
                     [
                       ["d14", 14, "inactive_14"],
@@ -1679,13 +1715,16 @@ function MerchantDashboard() {
                           {ar ? `بعد ${days} يوماً من الخمول` : `After ${days} days inactive`}
                         </p>
                         <button
-                          className="text-xs text-primary underline"
+                          type="button"
+                          disabled={!isPro}
+                          className="text-xs text-primary underline disabled:opacity-50 disabled:cursor-not-allowed"
                           onClick={() => broadcast(segment)}
                         >
                           {ar ? "إرسال تجريبي الآن" : "Send test now"}
                         </button>
                       </div>
                       <Switch
+                        disabled={!isPro}
                         checked={reminders[key]}
                         onCheckedChange={(value) => saveReminder(key, value)}
                       />
