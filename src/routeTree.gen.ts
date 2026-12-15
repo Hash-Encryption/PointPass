@@ -15,6 +15,7 @@ import { Route as DashboardRouteImport } from './routes/dashboard'
 import { Route as OnboardingRouteImport } from './routes/onboarding'
 import { Route as ScanRouteImport } from './routes/scan'
 import { Route as JoinSlugRouteImport } from './routes/join.$slug'
+import { Route as RecoverTokenRouteImport } from './routes/recover.$token'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -46,6 +47,11 @@ const JoinSlugRoute = JoinSlugRouteImport.update({
   path: '/join/$slug',
   getParentRoute: () => rootRouteImport,
 } as any)
+const RecoverTokenRoute = RecoverTokenRouteImport.update({
+  id: '/recover/$token',
+  path: '/recover/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -54,6 +60,7 @@ export interface FileRoutesByFullPath {
   '/onboarding': typeof OnboardingRoute
   '/scan': typeof ScanRoute
   '/join/$slug': typeof JoinSlugRoute
+  '/recover/$token': typeof RecoverTokenRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -62,6 +69,7 @@ export interface FileRoutesByTo {
   '/onboarding': typeof OnboardingRoute
   '/scan': typeof ScanRoute
   '/join/$slug': typeof JoinSlugRoute
+  '/recover/$token': typeof RecoverTokenRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -71,13 +79,27 @@ export interface FileRoutesById {
   '/onboarding': typeof OnboardingRoute
   '/scan': typeof ScanRoute
   '/join/$slug': typeof JoinSlugRoute
+  '/recover/$token': typeof RecoverTokenRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
-    '/' | '/admin' | '/dashboard' | '/onboarding' | '/scan' | '/join/$slug'
+    | '/'
+    | '/admin'
+    | '/dashboard'
+    | '/onboarding'
+    | '/scan'
+    | '/join/$slug'
+    | '/recover/$token'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/admin' | '/dashboard' | '/onboarding' | '/scan' | '/join/$slug'
+  to:
+    | '/'
+    | '/admin'
+    | '/dashboard'
+    | '/onboarding'
+    | '/scan'
+    | '/join/$slug'
+    | '/recover/$token'
   id:
     | '__root__'
     | '/'
@@ -86,6 +108,7 @@ export interface FileRouteTypes {
     | '/onboarding'
     | '/scan'
     | '/join/$slug'
+    | '/recover/$token'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -95,6 +118,7 @@ export interface RootRouteChildren {
   OnboardingRoute: typeof OnboardingRoute
   ScanRoute: typeof ScanRoute
   JoinSlugRoute: typeof JoinSlugRoute
+  RecoverTokenRoute: typeof RecoverTokenRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -141,6 +165,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof JoinSlugRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/recover/$token': {
+      id: '/recover/$token'
+      path: '/recover/$token'
+      fullPath: '/recover/$token'
+      preLoaderRoute: typeof RecoverTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -151,6 +182,7 @@ const rootRouteChildren: RootRouteChildren = {
   OnboardingRoute: OnboardingRoute,
   ScanRoute: ScanRoute,
   JoinSlugRoute: JoinSlugRoute,
+  RecoverTokenRoute: RecoverTokenRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

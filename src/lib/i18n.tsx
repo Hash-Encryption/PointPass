@@ -1,4 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { resolveBilingualText } from "@/lib/bilingual";
+
+export { resolveBilingualText };
 
 export type Locale = "ar" | "en";
 
@@ -157,11 +160,18 @@ type Ctx = {
 const LocaleContext = createContext<Ctx | null>(null);
 
 export function LocaleProvider({ children }: { children: ReactNode }) {
-  const [locale, setLocale] = useState<Locale>("ar");
+  const [locale, setLocale] = useState<Locale>("en");
 
   useEffect(() => {
     const saved = window.localStorage.getItem("locale") as Locale | null;
-    if (saved === "ar" || saved === "en") setLocale(saved);
+    if (saved === "ar" || saved === "en") {
+      setLocale(saved);
+    } else if (
+      typeof navigator !== "undefined" &&
+      navigator.language?.toLowerCase().startsWith("ar")
+    ) {
+      setLocale("ar");
+    }
   }, []);
 
   useEffect(() => {

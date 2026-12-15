@@ -42,8 +42,8 @@ const STEP1_INDUSTRY_IDS = [
   "other",
 ] as const;
 
-const STEP1_INDUSTRIES = STEP1_INDUSTRY_IDS.map(
-  (id) => CURATED_TEMPLATES.find((t) => t.id === id)!,
+const STEP1_INDUSTRIES = STEP1_INDUSTRY_IDS.map((id) =>
+  CURATED_TEMPLATES.find((t) => t.id === id)!,
 );
 
 export function BusinessSetupStep({ initialBusiness, onSuccess }: BusinessSetupStepProps) {

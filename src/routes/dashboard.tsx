@@ -12,8 +12,17 @@ import { ManagerOverview } from "@/components/dashboard/ManagerOverview";
 import { CustomersPanel } from "@/components/dashboard/CustomersPanel";
 import { JoinQrPanel } from "@/components/dashboard/JoinQrPanel";
 import { PlanBillingPanel } from "@/components/dashboard/PlanBillingPanel";
+import { CashiersPinModal, RecoverCustomerPassModal } from "@/components/dashboard/OwnerModals";
 import { PassPreview, type PassDesign } from "@/components/PassPreview";
-import { useLocale } from "@/lib/i18n";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { resolveBilingualText, useLocale } from "@/lib/i18n";
 import { supabase } from "@/lib/supabase";
 import { PASS_TEMPLATES, autoContrast, type ProgramType } from "@/constants/defaultTemplates";
 import {
@@ -35,7 +44,11 @@ import {
 import { CURATED_TEMPLATES, type CuratedTemplate } from "@/components/onboarding/LoyaltySetupStep";
 
 const STAMP_COUNTS = [5, 6, 7, 8, 9, 10];
-import { sendWalletPush } from "@/lib/wallet.functions";
+import {
+  publishOfferVersionUpdate,
+  sendWalletPush,
+  syncCosmeticDesignUpdate,
+} from "@/lib/wallet.functions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -55,17 +68,20 @@ import {
   Edit3,
   ExternalLink,
   Globe,
+  KeyRound,
   LayoutDashboard,
   Loader2,
   Lock,
   LogOut,
   QrCode,
+  RotateCcw,
   ShieldAlert,
   ShieldCheck,
   Smartphone,
   Sparkles,
   Store,
   Trash2,
+  UserCheck,
   Users,
   Zap,
 } from "lucide-react";
@@ -163,6 +179,19 @@ function MerchantDashboard() {
   const [showResetPassword, setShowResetPassword] = useState(false);
   const [newPassword, setNewPassword] = useState("");
   const [updatingPassword, setUpdatingPassword] = useState(false);
+  const [showCashiersModal, setShowCashiersModal] = useState(false);
+  const [recoverModal, setRecoverModal] = useState<{
+    open: boolean;
+    passInstanceId?: string | null;
+    label?: string | null;
+  }>({ open: false });
+  const [showPublishRuleModal, setShowPublishRuleModal] = useState(false);
+  const [rulePreviewCounts, setRulePreviewCounts] = useState({
+    midCycle: 0,
+    zeroStamp: 0,
+    unlockedRewards: 0,
+  });
+  const [publishingRule, setPublishingRule] = useState(false);
 
   useEffect(() => {
     function onTierChange(e: Event) {
@@ -292,7 +321,11 @@ function MerchantDashboard() {
     setStripStyle(resolved.stripStyle);
     setColorPreset(resolved.colorPreset);
     setActiveTemplateId(meta.baseId || "blank");
-    setTierMode(isProPlan(business.plan) && business.template_id?.includes("tier-") ? resolved.tierMode : "free");
+    setTierMode(
+      isProPlan(business.plan) && business.template_id?.includes("tier-")
+        ? resolved.tierMode
+        : "free",
+    );
 
     setDesign({
       businessName: business.name_ar,
@@ -484,9 +517,16 @@ function MerchantDashboard() {
     return true;
   }
 
-  async function saveDesign() {
-    if (!business) return;
-    let logoUrl = business.logo_url;
+  const isRuleEdit = Boolean(
+    business &&
+    (design.targetStamps !== (business.target_stamps ?? 8) ||
+      design.headlineEn.trim() !== (business.offer_en ?? "").trim() ||
+      design.headline.trim() !== (business.offer_ar ?? "").trim()),
+  );
+
+  async function resolveDesignAssets() {
+    if (!business) return null;
+    let logoUrl = design.logoUrl;
     if (logoFile && isPro) {
       const extension = logoFile.name.split(".").pop()?.toLowerCase() || "png";
       const path = `${business.id}/logo-${Date.now()}.${extension}`;
@@ -495,7 +535,7 @@ function MerchantDashboard() {
         .upload(path, logoFile, { contentType: logoFile.type });
       if (uploadError) {
         toast.error(uploadError.message);
-        return;
+        return null;
       }
       logoUrl = supabase.storage.from("business-assets").getPublicUrl(path).data.publicUrl;
     }
@@ -519,33 +559,155 @@ function MerchantDashboard() {
     setTierMode(effectiveTierMode);
     setStoredWalletTier(effectiveTierMode);
 
-    await updateBusiness(
-      {
-        name_ar: design.businessName,
-        name_en: design.businessNameEn,
-        logo_url: logoUrl,
-        brand_color: effectiveBrandColor,
-        accent_color: effectiveAccentColor,
-        program_type: "stamp",
-        offer_ar: design.headline,
-        offer_en: design.headlineEn,
-        target_stamps: design.targetStamps,
-        sar_per_point: design.sarPerPoint,
-        points_per_reward: design.pointsPerReward,
-        template_id: metaString,
-      },
-      ar
-        ? "تم حفظ تصميم البطاقة والانتقال إلى لوحة التحكم الرئيسية"
-        : "Pass design saved! Switched to main overview.",
-    );
-    setActiveTab("overview");
+    return {
+      logoUrl,
+      effectiveBrandColor,
+      effectiveAccentColor,
+      metaString,
+    };
+  }
+
+  async function saveDesign() {
+    if (!business) return;
+    const activeName = ar ? design.businessName.trim() : design.businessNameEn.trim();
+    const fallbackName = ar ? design.businessNameEn.trim() : design.businessName.trim();
+    if (!activeName && !fallbackName) {
+      toast.error(ar ? "يرجى إدخال اسم المنشأة" : "Please enter your store name");
+      return;
+    }
+    const activeReward = ar ? design.headline.trim() : design.headlineEn.trim();
+    const fallbackReward = ar ? design.headlineEn.trim() : design.headline.trim();
+    if (isRuleEdit && !activeReward && !fallbackReward) {
+      toast.error(ar ? "يرجى إدخال عنوان المكافأة" : "Please enter a reward title");
+      return;
+    }
+
+    if (isRuleEdit) {
+      // Load live counts for the Publish New Offer Version? confirmation modal
+      const { data: lc } = await supabase.rpc("get_offer_lifecycle_summary", {
+        _business_id: business.id,
+      });
+      const summary = lc as {
+        mid_cycle_count?: number;
+        zero_stamp_count?: number;
+        unlocked_rewards_count?: number;
+      } | null;
+      setRulePreviewCounts({
+        midCycle: summary?.mid_cycle_count ?? 0,
+        zeroStamp: summary?.zero_stamp_count ?? 0,
+        unlockedRewards: summary?.unlocked_rewards_count ?? 0,
+      });
+      setShowPublishRuleModal(true);
+      return;
+    }
+
+    const assets = await resolveDesignAssets();
+    if (!assets) return;
+
+    setSaving(true);
+    try {
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+      if (session?.access_token) {
+        const res = await syncCosmeticDesignUpdate({
+          data: {
+            accessToken: session.access_token,
+            businessId: business.id,
+            nameEn: design.businessNameEn.trim() || design.businessName.trim() || business.name_en,
+            nameAr: design.businessName.trim() || design.businessNameEn.trim() || business.name_ar,
+            brandColor: assets.effectiveBrandColor,
+            accentColor: assets.effectiveAccentColor,
+            logoUrl: assets.logoUrl ?? null,
+            templateId: assets.metaString,
+          },
+        });
+        toast.success(
+          ar
+            ? `تم حفظ التصميم وتحديث ${res.syncedPasses} بطاقة نشطة تلقائياً بدون إزعاج العملاء.`
+            : `Look saved! Silently synced ${res.syncedPasses} active passes.`,
+        );
+        await businessesQuery.refetch();
+        setActiveTab("overview");
+        return;
+      }
+      await updateBusiness(
+        {
+          name_ar: design.businessName,
+          name_en: design.businessNameEn,
+          logo_url: assets.logoUrl,
+          brand_color: assets.effectiveBrandColor,
+          accent_color: assets.effectiveAccentColor,
+          template_id: assets.metaString,
+        },
+        ar ? "تم حفظ التصميم بنجاح" : "Look saved!",
+      );
+      setActiveTab("overview");
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : ar ? "تعذر حفظ التصميم" : "Failed to save look",
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function confirmPublishNewOffer() {
+    if (!business) return;
+    const assets = await resolveDesignAssets();
+    if (!assets) return;
+
+    setPublishingRule(true);
+    try {
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+      if (!session?.access_token) {
+        throw new Error(ar ? "يرجى تسجيل الدخول مجدداً" : "Please sign in again");
+      }
+      const res = await publishOfferVersionUpdate({
+        data: {
+          accessToken: session.access_token,
+          businessId: business.id,
+          targetStamps: design.targetStamps,
+          rewardTitleEn: design.headlineEn.trim() || null,
+          rewardTitleAr: design.headline.trim() || null,
+          nameEn: design.businessNameEn.trim() || design.businessName.trim() || business.name_en,
+          nameAr: design.businessName.trim() || design.businessNameEn.trim() || business.name_ar,
+          brandColor: assets.effectiveBrandColor,
+          accentColor: assets.effectiveAccentColor,
+          logoUrl: assets.logoUrl ?? null,
+          templateId: assets.metaString,
+        },
+      });
+      setShowPublishRuleModal(false);
+      toast.success(
+        ar
+          ? `تم نشر الإصدار v${res.version}! تم تحديث ${res.migratedCount} عميل جديد وحماية ${res.legacyProtectedCount} عميل في منتصف الدورة.`
+          : `Published offer v${res.version}! Updated ${res.migratedCount} zero-stamp customers and protected ${res.legacyProtectedCount} mid-cycle holders.`,
+      );
+      await businessesQuery.refetch();
+      setActiveTab("overview");
+    } catch (err) {
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : ar
+            ? "تعذر نشر العرض الجديد"
+            : "Failed to publish offer",
+      );
+    } finally {
+      setPublishingRule(false);
+    }
   }
 
   async function saveReminder(key: "d14" | "d30" | "d60", enabled: boolean) {
     if (!business) return;
     if (!isPro) {
       toast.info(
-        ar ? "التذكيرات التلقائية متاحة في باقة Pro قريباً." : "Automated reminders are Pro — Coming Soon.",
+        ar
+          ? "التذكيرات التلقائية متاحة في باقة Pro قريباً."
+          : "Automated reminders are Pro — Coming Soon.",
       );
       return;
     }
@@ -761,37 +923,37 @@ function MerchantDashboard() {
         </div>
       )}
 
-      {/* Sleek Dark Command Center Header */}
-      <header className="sticky top-0 z-40 w-full border-b border-zinc-800/80 bg-zinc-950/90 backdrop-blur-xl px-4 sm:px-8 py-3 transition-colors">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-3">
+      {/* Sleek Dark Command Center Header (Slim ~52px on mobile, 3-Action Bar on desktop) */}
+      <header className="sticky top-0 z-40 w-full border-b border-zinc-800/80 bg-zinc-950/95 backdrop-blur-xl">
+        <div className="mx-auto flex h-[54px] md:h-auto md:py-3 max-w-7xl items-center justify-between gap-2 px-3 sm:px-8">
           {/* Brand & Store Selector */}
-          <div className="flex items-center gap-3">
-            <div className="size-10 rounded-xl bg-gradient-to-tr from-emerald-600 via-emerald-500 to-emerald-400 text-zinc-950 flex items-center justify-center font-black shadow-[0_0_15px_rgba(16,185,129,0.25)] ring-1 ring-emerald-300/40 shrink-0">
-              <CreditCard className="size-5 stroke-[2.5]" />
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="size-8 md:size-10 rounded-xl bg-gradient-to-tr from-emerald-600 via-emerald-500 to-emerald-400 text-zinc-950 flex items-center justify-center font-black shadow-[0_0_15px_rgba(16,185,129,0.25)] ring-1 ring-emerald-300/40 shrink-0">
+              <CreditCard className="size-4 md:size-5 stroke-[2.5]" />
             </div>
-            <div>
+            <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <h1 className="font-extrabold text-white text-base tracking-tight truncate max-w-[180px] sm:max-w-none">
-                  {ar ? business.name_ar : business.name_en}
+                <h1 className="font-extrabold text-white text-sm md:text-base tracking-tight truncate max-w-[155px] sm:max-w-none">
+                  {resolveBilingualText(business.name_en, business.name_ar, locale, business.slug)}
                 </h1>
                 {effectiveTierMode === "pro" ? (
-                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-500/10 text-amber-400 border border-amber-500/20 shadow-xs">
+                  <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-500/10 text-amber-400 border border-amber-500/20">
                     <Zap className="size-3" />
-                    Pro Studio
+                    Pro
                   </span>
                 ) : (
-                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 shadow-xs">
+                  <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
                     <ShieldCheck className="size-3" />
-                    Free Tier
+                    Free
                   </span>
                 )}
               </div>
               {businesses.length > 1 ? (
-                <div className="flex items-center gap-1.5 mt-0.5">
-                  <span className="text-[11px] text-zinc-500">{ar ? "التبديل:" : "Switch:"}</span>
+                <div className="hidden md:flex items-center gap-1.5 mt-0.5">
+                  <span className="text-[11px] text-zinc-400">{ar ? "التبديل:" : "Switch:"}</span>
                   <select
                     id="active-business"
-                    className="text-xs text-zinc-300 bg-transparent border-0 p-0 focus:ring-0 cursor-pointer font-medium hover:text-white"
+                    className="text-xs text-zinc-200 bg-transparent border-0 p-0 focus:ring-0 cursor-pointer font-medium hover:text-white"
                     value={business.id}
                     onChange={(event) => setBusinessId(event.target.value)}
                   >
@@ -803,51 +965,78 @@ function MerchantDashboard() {
                   </select>
                 </div>
               ) : (
-                <div className="text-[11px] text-zinc-500 font-mono truncate max-w-[220px] sm:max-w-none">
-                  pointpass.pages.dev/join/{business.slug}
+                <div
+                  dir="ltr"
+                  className="hidden md:block text-[11px] text-zinc-400 font-mono truncate max-w-[240px]"
+                >
+                  /join/{business.slug}
                 </div>
               )}
             </div>
           </div>
 
-          {/* Quick Action Buttons & User Controls */}
-          <div className="flex items-center gap-2 sm:gap-2.5">
-            {/* Quick Action 1: Cashier Scanner */}
-            <Button
-              asChild
-              size="sm"
-              className="h-9 px-3 sm:px-4 text-xs font-semibold bg-zinc-900 hover:bg-zinc-800 text-white border border-zinc-700/80 shadow-xs"
-            >
-              <a href="/scan" target="_blank" rel="noopener noreferrer">
-                <Smartphone className="size-3.5 me-1.5 text-emerald-400" />
-                <span className="hidden sm:inline">
-                  {ar ? "شاشة الكاشير (/scan)" : "Cashier Scanner"}
-                </span>
-                <span className="sm:hidden">{ar ? "كاشير" : "Scan"}</span>
-              </a>
-            </Button>
+          {/* Desktop 3-Action Bar + Distinct Owner Recovery + Language & Sign Out */}
+          <div className="flex items-center gap-1.5 sm:gap-2">
+            {/* Desktop-only 3 Core Actions */}
+            <div className="hidden md:flex items-center gap-2">
+              <Button
+                asChild
+                size="sm"
+                className="h-9 px-3.5 text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white shadow-xs"
+              >
+                <a href="/scan" target="_blank" rel="noopener noreferrer">
+                  <Smartphone className="size-3.5 me-1.5" />
+                  <span>{ar ? "شاشة الكاشير" : "Cashier Scanner"}</span>
+                </a>
+              </Button>
 
-            {/* Quick Action 2: Counter Stand QR */}
-            <Button
-              size="sm"
-              onClick={() => setShowQrModal(true)}
-              className="h-9 px-3 sm:px-4 text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white shadow-[0_0_15px_rgba(16,185,129,0.25)]"
-            >
-              <QrCode className="size-3.5 me-1.5" />
-              <span className="hidden sm:inline">
-                {ar ? "ستاند الكاشير QR" : "Counter Stand QR"}
-              </span>
-              <span className="sm:hidden">QR</span>
-            </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setShowQrModal(true)}
+                className="h-9 px-3 text-xs font-semibold border-zinc-700 bg-zinc-900 hover:bg-zinc-800 text-zinc-100"
+              >
+                <QrCode className="size-3.5 me-1.5 text-emerald-400" />
+                <span>{ar ? "باركود الطاولة" : "Counter QR"}</span>
+              </Button>
+
+              {isOwnerUser && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setShowCashiersModal(true)}
+                  className="h-9 px-3 text-xs font-semibold border-zinc-700 bg-zinc-900 hover:bg-zinc-800 text-zinc-100"
+                >
+                  <KeyRound className="size-3.5 me-1.5 text-zinc-300" />
+                  <span>{ar ? "الكاشيرات" : "Cashiers"}</span>
+                </Button>
+              )}
+
+              {/* Visually separated Owner Recovery action (Amber/Outline, distinct from green Counter QR) */}
+              {isOwnerUser && (
+                <>
+                  <span className="mx-1 h-5 w-px bg-zinc-800" aria-hidden="true" />
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setRecoverModal({ open: true })}
+                    className="h-9 px-3 text-xs font-semibold border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 text-amber-300"
+                  >
+                    <UserCheck className="size-3.5 me-1.5" />
+                    <span>{ar ? "استعادة بطاقة عميل" : "Recover Customer Pass"}</span>
+                  </Button>
+                </>
+              )}
+            </div>
 
             {/* Language Switcher */}
             <Button
               size="sm"
               variant="ghost"
               onClick={toggle}
-              className="h-8 px-2.5 text-xs text-zinc-400 hover:text-white hover:bg-zinc-900"
+              className="h-9 px-2.5 text-xs font-semibold text-zinc-200 hover:text-white hover:bg-zinc-900"
             >
-              <Globe className="size-3.5 me-1 text-zinc-400" />
+              <Globe className="size-3.5 me-1 text-zinc-300" />
               <span>{ar ? "EN" : "العربية"}</span>
             </Button>
 
@@ -856,19 +1045,50 @@ function MerchantDashboard() {
               size="sm"
               variant="ghost"
               onClick={() => supabase.auth.signOut()}
-              className="h-8 px-2 text-xs text-zinc-400 hover:text-red-400 hover:bg-red-500/10"
+              className="h-9 px-2 text-xs text-zinc-300 hover:text-red-400 hover:bg-red-500/10"
               title={ar ? "تسجيل الخروج" : "Sign out"}
             >
               <LogOut className="size-4" />
             </Button>
           </div>
         </div>
+
+        {/* Mobile Sticky 3-Action Bar (< md, tap targets >= 44px) */}
+        <div className="md:hidden border-t border-zinc-800/80 bg-zinc-950/95 px-2.5 py-2">
+          <div className="grid grid-cols-3 gap-1.5">
+            <a
+              href="/scan"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-2 text-xs font-bold text-white active:scale-[0.98]"
+            >
+              <Smartphone className="size-3.5 shrink-0" />
+              <span className="truncate">{ar ? "الكاشير" : "Scanner"}</span>
+            </a>
+            <button
+              type="button"
+              onClick={() => setShowQrModal(true)}
+              className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-900 px-2 text-xs font-semibold text-zinc-100 active:scale-[0.98]"
+            >
+              <QrCode className="size-3.5 shrink-0 text-emerald-400" />
+              <span className="truncate">{ar ? "QR الطاولة" : "Counter QR"}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowCashiersModal(true)}
+              className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-900 px-2 text-xs font-semibold text-zinc-100 active:scale-[0.98]"
+            >
+              <KeyRound className="size-3.5 shrink-0 text-zinc-300" />
+              <span className="truncate">{ar ? "الكاشيرات" : "Cashiers"}</span>
+            </button>
+          </div>
+        </div>
       </header>
 
       <main className="mx-auto max-w-7xl px-4 sm:px-8 py-6">
         <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
-          <div className="flex items-center overflow-x-auto pb-1 border-b border-zinc-800">
-            <TabsList className="bg-zinc-900/80 border border-zinc-800/80 p-1 rounded-xl h-auto flex flex-nowrap">
+          <div className="flex items-center justify-between gap-2 overflow-x-auto pb-1 border-b border-zinc-800">
+            <TabsList className="bg-zinc-900/80 border border-zinc-800/80 p-1 rounded-xl h-auto flex flex-nowrap shrink-0">
               <TabsTrigger
                 value="overview"
                 className="data-[state=active]:bg-zinc-800 data-[state=active]:text-white text-xs px-3.5 py-2 rounded-lg font-medium text-zinc-400"
@@ -924,6 +1144,18 @@ function MerchantDashboard() {
                 </TabsTrigger>
               )}
             </TabsList>
+            {isOwnerUser && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => setRecoverModal({ open: true })}
+                className="md:hidden shrink-0 h-9 border-amber-500/40 bg-amber-500/10 px-2.5 text-[11px] font-semibold text-amber-300 hover:bg-amber-500/20"
+              >
+                <RotateCcw className="size-3.5 me-1" />
+                {ar ? "استعادة بطاقة" : "Recover Pass"}
+              </Button>
+            )}
           </div>
 
           {/* Main Overview Tab */}
@@ -959,6 +1191,9 @@ function MerchantDashboard() {
               isOwnerUser={isOwnerUser}
               lockedBranchId={lockedBranchId}
               assignedBranches={assignedBranches}
+              onRecoverCustomer={(passInstanceId, label) =>
+                setRecoverModal({ open: true, passInstanceId, label })
+              }
             />
           </TabsContent>
 
@@ -988,13 +1223,19 @@ function MerchantDashboard() {
                         <Edit3 className="size-4" />
                       </div>
                       <div>
-                        <h2 className="text-base font-bold text-foreground">
-                          {ar ? "استوديو تصميم البطاقة" : "Card Design Studio"}
-                        </h2>
-                        <p className="text-xs text-muted-foreground">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <h2 className="text-base font-bold text-foreground">
+                            {ar ? "استوديو تصميم البطاقة" : "Card Design Studio"}
+                          </h2>
+                          <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-400">
+                            <span className="size-1.5 rounded-full bg-emerald-400" />
+                            {ar ? "بطاقة حيّة · QR دائم" : "Live Pass · Permanent QR"}
+                          </span>
+                        </div>
+                        <p className="text-xs text-muted-foreground mt-0.5">
                           {ar
-                            ? "تخصيص كامل للألوان والأختام ونمط العرض"
-                            : "Customize card branding, stamps, and layout styles"}
+                            ? "التعديلات الشكلية تتحدث تلقائياً على جميع البطاقات النشطة دون تغيير باركود الطاولة."
+                            : "Visual edits sync silently to all active passes. Your Counter QR never changes."}
                         </p>
                       </div>
                     </div>
@@ -1106,51 +1347,140 @@ function MerchantDashboard() {
                     </div>
                   </div>
 
-                  {/* Business Names & Headlines */}
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <div>
-                      <Label htmlFor="nameAr">
-                        {ar ? "اسم المنشأة (عربي)" : "Business name (AR)"}
-                      </Label>
-                      <Input
-                        id="nameAr"
-                        dir="rtl"
-                        className="text-right"
-                        value={design.businessName}
-                        onChange={(e) => setDesign({ ...design, businessName: e.target.value })}
-                      />
+                  {/* Unified Bilingual Store Name & Reward Title (Active UI language first as required, second language always visible as optional) */}
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    {/* Store Name Stack */}
+                    <div className="space-y-3 rounded-2xl border border-border bg-muted/20 p-3.5">
+                      {ar ? (
+                        <>
+                          <div className="space-y-1">
+                            <Label htmlFor="nameAr" className="text-xs font-semibold">
+                              اسم المنشأة (بالعربية) <span className="text-emerald-400">*</span>
+                            </Label>
+                            <Input
+                              id="nameAr"
+                              dir="rtl"
+                              className="text-right"
+                              value={design.businessName}
+                              onChange={(e) =>
+                                setDesign({ ...design, businessName: e.target.value })
+                              }
+                            />
+                          </div>
+                          <div className="space-y-1">
+                            <Label
+                              htmlFor="nameEn"
+                              className="text-xs font-medium text-muted-foreground"
+                            >
+                              اسم المنشأة بالإنجليزية (اختياري، يظهر لعملاء الإنجليزية)
+                            </Label>
+                            <Input
+                              id="nameEn"
+                              dir="ltr"
+                              value={design.businessNameEn}
+                              onChange={(e) =>
+                                setDesign({ ...design, businessNameEn: e.target.value })
+                              }
+                            />
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          <div className="space-y-1">
+                            <Label htmlFor="nameEn" className="text-xs font-semibold">
+                              Business Name (English) <span className="text-emerald-400">*</span>
+                            </Label>
+                            <Input
+                              id="nameEn"
+                              dir="ltr"
+                              value={design.businessNameEn}
+                              onChange={(e) =>
+                                setDesign({ ...design, businessNameEn: e.target.value })
+                              }
+                            />
+                          </div>
+                          <div className="space-y-1">
+                            <Label
+                              htmlFor="nameAr"
+                              className="text-xs font-medium text-muted-foreground"
+                            >
+                              Arabic Business Name (Optional, shown to AR customers)
+                            </Label>
+                            <Input
+                              id="nameAr"
+                              dir="rtl"
+                              className="text-right"
+                              value={design.businessName}
+                              onChange={(e) =>
+                                setDesign({ ...design, businessName: e.target.value })
+                              }
+                            />
+                          </div>
+                        </>
+                      )}
                     </div>
-                    <div>
-                      <Label htmlFor="nameEn">
-                        {ar ? "اسم المنشأة (إنجليزي)" : "Business name (EN)"}
-                      </Label>
-                      <Input
-                        id="nameEn"
-                        value={design.businessNameEn}
-                        onChange={(e) => setDesign({ ...design, businessNameEn: e.target.value })}
-                      />
-                    </div>
-                    <div>
-                      <Label htmlFor="headAr">
-                        {ar ? "نص البطاقة / المكافأة (عربي)" : "Pass text / Reward (AR)"}
-                      </Label>
-                      <Input
-                        id="headAr"
-                        dir="rtl"
-                        className="text-right"
-                        value={design.headline}
-                        onChange={(e) => setDesign({ ...design, headline: e.target.value })}
-                      />
-                    </div>
-                    <div>
-                      <Label htmlFor="headEn">
-                        {ar ? "نص البطاقة / المكافأة (إنجليزي)" : "Pass text / Reward (EN)"}
-                      </Label>
-                      <Input
-                        id="headEn"
-                        value={design.headlineEn}
-                        onChange={(e) => setDesign({ ...design, headlineEn: e.target.value })}
-                      />
+
+                    {/* Reward Title Stack */}
+                    <div className="space-y-3 rounded-2xl border border-border bg-muted/20 p-3.5">
+                      {ar ? (
+                        <>
+                          <div className="space-y-1">
+                            <Label htmlFor="headAr" className="text-xs font-semibold">
+                              عنوان المكافأة (بالعربية) <span className="text-emerald-400">*</span>
+                            </Label>
+                            <Input
+                              id="headAr"
+                              dir="rtl"
+                              className="text-right"
+                              value={design.headline}
+                              onChange={(e) => setDesign({ ...design, headline: e.target.value })}
+                            />
+                          </div>
+                          <div className="space-y-1">
+                            <Label
+                              htmlFor="headEn"
+                              className="text-xs font-medium text-muted-foreground"
+                            >
+                              عنوان المكافأة بالإنجليزية (اختياري، يظهر لعملاء الإنجليزية)
+                            </Label>
+                            <Input
+                              id="headEn"
+                              dir="ltr"
+                              value={design.headlineEn}
+                              onChange={(e) => setDesign({ ...design, headlineEn: e.target.value })}
+                            />
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          <div className="space-y-1">
+                            <Label htmlFor="headEn" className="text-xs font-semibold">
+                              Reward Title (English) <span className="text-emerald-400">*</span>
+                            </Label>
+                            <Input
+                              id="headEn"
+                              dir="ltr"
+                              value={design.headlineEn}
+                              onChange={(e) => setDesign({ ...design, headlineEn: e.target.value })}
+                            />
+                          </div>
+                          <div className="space-y-1">
+                            <Label
+                              htmlFor="headAr"
+                              className="text-xs font-medium text-muted-foreground"
+                            >
+                              Arabic Reward Title (Optional, shown to AR customers)
+                            </Label>
+                            <Input
+                              id="headAr"
+                              dir="rtl"
+                              className="text-right"
+                              value={design.headline}
+                              onChange={(e) => setDesign({ ...design, headline: e.target.value })}
+                            />
+                          </div>
+                        </>
+                      )}
                     </div>
                   </div>
 
@@ -1472,14 +1802,40 @@ function MerchantDashboard() {
                     </div>
                   )}
 
-                  <div className="pt-2 flex items-center justify-between">
-                    <Button onClick={saveDesign} disabled={saving} className="gap-2">
+                  <div className="pt-3 border-t border-border flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="text-xs text-muted-foreground">
+                      {isRuleEdit ? (
+                        <span className="text-amber-400 font-medium">
+                          {ar
+                            ? "تعديل عدد الأختام أو المكافأة سيُنشئ إصدار عرض جديد مع حماية العملاء الحاليين."
+                            : "Changing stamp target or reward starts a new offer version while protecting mid-cycle customers."}
+                        </span>
+                      ) : (
+                        <span>
+                          {ar
+                            ? "التعديلات الشكلية تتحدث تلقائياً على جميع بطاقات العملاء النشطة."
+                            : "Visual changes update automatically on all active customer passes."}
+                        </span>
+                      )}
+                    </div>
+                    <Button
+                      onClick={saveDesign}
+                      disabled={saving}
+                      className={`gap-2 shrink-0 ${
+                        isRuleEdit ? "bg-amber-500 text-zinc-950 hover:bg-amber-400 font-bold" : ""
+                      }`}
+                    >
                       {saving ? <Loader2 className="size-4 animate-spin" /> : null}
-                      <span>{t("save")}</span>
+                      <span>
+                        {isRuleEdit
+                          ? ar
+                            ? "نشر عرض جديد"
+                            : "Publish New Offer"
+                          : ar
+                            ? "حفظ التصميم"
+                            : "Save Look"}
+                      </span>
                     </Button>
-                    <span className="text-xs text-muted-foreground font-mono">
-                      {business.template_id || tpl.id}
-                    </span>
                   </div>
                 </div>
 
@@ -1594,11 +1950,21 @@ function MerchantDashboard() {
                   <div className="grid gap-3 sm:grid-cols-2">
                     <div>
                       <Label htmlFor="lat">{ar ? "خط العرض" : "Latitude"}</Label>
-                      <Input id="lat" disabled={!isPro} value={lat} onChange={(e) => setLat(e.target.value)} />
+                      <Input
+                        id="lat"
+                        disabled={!isPro}
+                        value={lat}
+                        onChange={(e) => setLat(e.target.value)}
+                      />
                     </div>
                     <div>
                       <Label htmlFor="lng">{ar ? "خط الطول" : "Longitude"}</Label>
-                      <Input id="lng" disabled={!isPro} value={lng} onChange={(e) => setLng(e.target.value)} />
+                      <Input
+                        id="lng"
+                        disabled={!isPro}
+                        value={lng}
+                        onChange={(e) => setLng(e.target.value)}
+                      />
                     </div>
                   </div>
                   <div>
@@ -1877,6 +2243,88 @@ function MerchantDashboard() {
             </div>
           </div>
         )}
+
+        {/* Cashiers PIN Manager Modal */}
+        <CashiersPinModal
+          open={showCashiersModal}
+          onOpenChange={setShowCashiersModal}
+          businessId={business.id}
+          businessSlug={business.slug}
+          businessName={ar ? business.name_ar : business.name_en}
+          ar={ar}
+        />
+
+        {/* Single-Customer Recovery Modal (Distinct from Counter QR) */}
+        <RecoverCustomerPassModal
+          open={recoverModal.open}
+          onOpenChange={(open) => setRecoverModal((prev) => ({ ...prev, open }))}
+          businessId={business.id}
+          initialPassInstanceId={recoverModal.passInstanceId}
+          initialLabel={recoverModal.label}
+          ar={ar}
+        />
+
+        {/* Publish New Offer Version Confirmation Modal */}
+        <Dialog open={showPublishRuleModal} onOpenChange={setShowPublishRuleModal}>
+          <DialogContent
+            dir={ar ? "rtl" : "ltr"}
+            className="max-w-md border-zinc-800 bg-zinc-950 text-zinc-100"
+          >
+            <DialogHeader>
+              <DialogTitle className="text-base font-bold text-white">
+                {ar ? "نشر إصدار جديد من العرض؟" : "Publish New Offer Version?"}
+              </DialogTitle>
+              <DialogDescription className="text-xs text-zinc-300">
+                {ar
+                  ? `العرض الجديد: ${design.targetStamps} أختام ← ${design.headline || design.headlineEn}`
+                  : `New offer: ${design.targetStamps} stamps -> ${design.headlineEn || design.headline}`}
+              </DialogDescription>
+            </DialogHeader>
+
+            <ul className="space-y-2 rounded-xl border border-zinc-800 bg-zinc-900/70 p-3.5 text-xs text-zinc-200">
+              <li>
+                {ar
+                  ? `• حماية ${rulePreviewCounts.midCycle} عميل في منتصف الدورة (${rulePreviewCounts.unlockedRewards} مكافأة مكتملة محفوظة دون تغيير).`
+                  : `• ${rulePreviewCounts.midCycle} mid-cycle customers protected and ${rulePreviewCounts.unlockedRewards} unlocked rewards stay frozen.`}
+              </li>
+              <li>
+                {ar
+                  ? "• يتم ترقية بطاقاتهم تلقائياً للعرض الجديد بعد استبدال مكافأتهم."
+                  : "• Mid-cycle cards upgrade automatically to the new offer after redeeming."}
+              </li>
+              <li>
+                {ar
+                  ? "• باركود الطاولة الدائم يبقى كما هو دون حاجة لإعادة الطباعة."
+                  : "• Your Counter QR stays the same with zero reprinting."}
+              </li>
+              <li>
+                {ar
+                  ? `• سيتم تحديث ${rulePreviewCounts.zeroStamp} عميل برصيد 0 ختم فوراً للعرض الجديد.`
+                  : `• ${rulePreviewCounts.zeroStamp} zero-stamp customers will switch immediately.`}
+              </li>
+            </ul>
+
+            <DialogFooter className="gap-2 sm:gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setShowPublishRuleModal(false)}
+                className="border-zinc-700 bg-zinc-900 text-zinc-200 hover:bg-zinc-800"
+              >
+                {ar ? "إلغاء" : "Cancel"}
+              </Button>
+              <Button
+                type="button"
+                disabled={publishingRule}
+                onClick={confirmPublishNewOffer}
+                className="bg-amber-500 font-bold text-zinc-950 hover:bg-amber-400"
+              >
+                {publishingRule ? <Loader2 className="size-4 animate-spin me-1.5" /> : null}
+                {ar ? "تأكيد ونشر الإصدار الجديد" : "Confirm & Publish Version"}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
       </main>
     </div>
   );

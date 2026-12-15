@@ -72,6 +72,7 @@ function getPublicStripUrl(
   accentColor?: string | null,
   stampIcon?: string | null,
   stripStyle?: string | null,
+  designVersion?: number | null,
 ): string | undefined {
   try {
     const host = getRequestHeader("x-forwarded-host") ?? getRequestHeader("host");
@@ -83,7 +84,7 @@ function getPublicStripUrl(
     const params = new URLSearchParams({
       stamps: String(stamps),
       target: String(target),
-      v: String(Date.now()), // Cache-busted timestamp for live OTA Apple Wallet sync
+      v: designVersion ? String(designVersion) : String(Date.now()),
     });
     if (brandColor) params.set("brand", brandColor);
     if (accentColor) params.set("accent", accentColor);
@@ -194,7 +195,7 @@ const publicBusinessSchema = z.object({
 });
 
 const BUSINESS_BRANDING_COLUMNS =
-  "id,slug,name_ar,name_en,logo_url,brand_color,accent_color,program_type,offer_ar,offer_en,target_stamps,sar_per_point,points_per_reward,custom_domain,template_id,status";
+  "id,slug,name_ar,name_en,logo_url,brand_color,accent_color,program_type,offer_ar,offer_en,target_stamps,sar_per_point,points_per_reward,custom_domain,template_id,status,design_version";
 
 type BusinessBrandingRow = {
   id?: string | null | undefined;
@@ -215,6 +216,7 @@ type BusinessBrandingRow = {
   custom_domain?: string | null | undefined;
   template_id?: string | null | undefined;
   status?: string | null | undefined;
+  design_version?: number | null | undefined;
 };
 
 /**
@@ -471,6 +473,7 @@ const createPassSchema = z.object({
   slug: z.string().min(1).max(64),
   phone: z.string().trim().max(40).optional().nullable(),
   customerName: z.string().trim().max(100).optional().nullable(),
+  preferredLang: z.enum(["en", "ar"]).optional(),
   brandColor: z.string().optional().nullable(),
   accentColor: z.string().optional().nullable(),
   templateId: z.string().optional().nullable(),
@@ -495,12 +498,25 @@ export const createWalletPass = createServerFn({ method: "POST" })
       throw new Error("Too many pass requests from this device. Please wait a moment.");
     }
 
-    const { data: claimData, error: claimError } = await db
-      .rpc("claim_public_pass", {
+    const preferredLang = data.preferredLang === "ar" ? "ar" : "en";
+    let { data: claimData, error: claimError } = await db
+      .rpc("claim_public_pass_with_lang", {
         _slug: data.slug,
         _phone: cleanPhone,
+        _preferred_lang: preferredLang,
       })
       .single();
+
+    if (claimError && /claim_public_pass_with_lang/i.test(claimError.message)) {
+      const fallback = await db
+        .rpc("claim_public_pass", {
+          _slug: data.slug,
+          _phone: cleanPhone,
+        })
+        .single();
+      claimData = fallback.data;
+      claimError = fallback.error;
+    }
 
     if (claimError) {
       captureAppError("CUSTOMER", claimError, { slug: data.slug, operation: "claim_public_pass" });
@@ -668,6 +684,7 @@ export const createWalletPass = createServerFn({ method: "POST" })
           branding.accentHex,
           icon,
           branding.stripStyle,
+          biz?.design_version ?? 1,
         );
         if (!stripUrl) {
           stripDataUri = generateStampStripDataUri({
@@ -690,8 +707,14 @@ export const createWalletPass = createServerFn({ method: "POST" })
     // Build payload using actual loyalty state (never 0 if resumed)
     const passState: WalletPassState = {
       serial: effectiveSerial,
-      businessName: claim.business_name,
+      businessName:
+        preferredLang === "ar"
+          ? biz?.name_ar || claim.business_name
+          : biz?.name_en || claim.business_name,
       offer: passOffer,
+      offerAr: biz?.offer_ar || data.offerAr || null,
+      preferredLang,
+      allowGeoAlerts: true,
       programType: claim.pass_program_type,
       stamps: currentStamps,
       points: claim.pass_points ?? 0,
@@ -891,6 +914,14 @@ type CashierActionState = {
   business_offer: string;
   business_target_stamps: number;
   business_sar_per_point?: number;
+  ledger_id?: string | null;
+  unlocked_rewards_count?: number;
+  upgraded_to_latest?: boolean;
+  offer_version?: number;
+  offer_title_en?: string | null;
+  offer_title_ar?: string | null;
+  preferred_lang?: "en" | "ar" | null;
+  allow_geo_alerts?: boolean | null;
 };
 
 export const updateWalletPass = createServerFn({ method: "POST" })
@@ -972,16 +1003,29 @@ export const updateWalletPass = createServerFn({ method: "POST" })
       data.templateId ||
       (biz?.custom_domain?.startsWith("tpl_") ? biz.custom_domain : null);
 
-    const targetStamps = Number(biz?.target_stamps || state.business_target_stamps || 8);
+    const targetStamps = Number(state.business_target_stamps || biz?.target_stamps || 8);
     const currentStamps = state.pass_stamps ?? 0;
     const isStampCard =
       state.pass_program_type === "stamp" || state.pass_program_type === "coupon_morph";
+    const passLang: "en" | "ar" = state.preferred_lang === "ar" ? "ar" : "en";
 
     const passBusinessName =
-      biz?.name_ar || biz?.name_en || data.businessName || state.business_name || "Loyalty Pass";
+      passLang === "ar"
+        ? biz?.name_ar || biz?.name_en || data.businessName || state.business_name || "Loyalty Pass"
+        : biz?.name_en ||
+          biz?.name_ar ||
+          data.businessName ||
+          state.business_name ||
+          "Loyalty Pass";
 
-    const passOffer =
-      biz?.offer_ar || biz?.offer_en || data.offerText || state.business_offer || "Special Reward";
+    const passOfferEn =
+      state.offer_title_en ||
+      biz?.offer_en ||
+      data.offerText ||
+      state.business_offer ||
+      "Special Reward";
+    const passOfferAr = state.offer_title_ar || biz?.offer_ar || null;
+    const passOffer = passLang === "ar" ? passOfferAr || passOfferEn : passOfferEn;
 
     const parsedMeta = parsePassTemplateMeta(rawTemplateId, effectiveBrandColor);
     const branding = resolveRestaurantBranding({
@@ -1014,6 +1058,7 @@ export const updateWalletPass = createServerFn({ method: "POST" })
           branding.accentHex,
           icon,
           branding.stripStyle,
+          biz?.design_version ?? 1,
         );
         if (!stripUrl) {
           stripDataUri = generateStampStripDataUri({
@@ -1051,7 +1096,11 @@ export const updateWalletPass = createServerFn({ method: "POST" })
     const passState: WalletPassState = {
       serial: state.pass_serial,
       businessName: passBusinessName,
-      offer: passOffer,
+      offer: passOfferEn,
+      offerAr: passOfferAr,
+      preferredLang: passLang,
+      unlockedRewardsCount: state.unlocked_rewards_count ?? 0,
+      allowGeoAlerts: state.allow_geo_alerts ?? true,
       programType: state.pass_program_type,
       stamps: currentStamps,
       points: state.pass_points,
@@ -1107,6 +1156,12 @@ export const updateWalletPass = createServerFn({ method: "POST" })
       targetStamps,
       templateMeta,
       businessOffer: passOffer,
+      offerTitleEn: passOfferEn,
+      offerTitleAr: passOfferAr,
+      ledgerId: state.ledger_id ?? null,
+      unlockedRewardsCount: state.unlocked_rewards_count ?? 0,
+      upgradedToLatest: Boolean(state.upgraded_to_latest),
+      offerVersion: state.offer_version ?? 1,
       walletUpdated: result.ok,
       walletSync,
     };
@@ -1163,11 +1218,22 @@ export const lookupCustomerPass = createServerFn({ method: "POST" })
     if (rpcPass) {
       const p = rpcPass as Record<string, unknown>;
       const currentStamps = (p["pass_stamps"] as number) ?? 0;
+      const unlockedRewardsRaw = Array.isArray(p["unlocked_rewards"])
+        ? (p["unlocked_rewards"] as Array<{
+            id: string;
+            offer_version_id: string;
+            reward_title_snapshot_en: string;
+            reward_title_snapshot_ar: string | null;
+            unlocked_at: string;
+            offer_version: number | null;
+          }>)
+        : [];
       return {
         ok: true as const,
         found: true as const,
         sessionExpired: false as const,
         error: null,
+        passInstanceId: (p["pass_instance_id"] as string) || null,
         serial: (p["pass_serial"] as string) || cleanQuery,
         phone: (p["customer_phone"] as string) || null,
         stamps: currentStamps,
@@ -1176,6 +1242,23 @@ export const lookupCustomerPass = createServerFn({ method: "POST" })
         programType: (p["program_type"] as "stamp" | "points" | "coupon_morph") || "stamp",
         morphed: Boolean(p["pass_morphed"]),
         offer: (p["business_offer"] as string) || "Special Reward",
+        offerTitleEn:
+          (p["offer_title_en"] as string) || (p["business_offer"] as string) || "Special Reward",
+        offerTitleAr: (p["offer_title_ar"] as string) || null,
+        offerVersion: (p["offer_version"] as number) || 1,
+        isLegacyOffer: Boolean(p["is_legacy_offer"]),
+        currentOfferVersion: (p["current_offer_version"] as number) || 1,
+        currentOfferTargetStamps: (p["current_offer_target_stamps"] as number) || 8,
+        currentOfferTitleEn: (p["current_offer_title_en"] as string) || "",
+        currentOfferTitleAr: (p["current_offer_title_ar"] as string) || null,
+        unlockedRewardsCount: (p["unlocked_rewards_count"] as number) || 0,
+        unlockedRewards: unlockedRewardsRaw,
+        allowGeoAlerts: p["allow_geo_alerts"] !== false,
+        preferredLang: ((p["preferred_lang"] as string) === "ar" ? "ar" : "en") as "en" | "ar",
+        walletAttached: Boolean(p["wallet_attached"]),
+        lastUndoableLedgerId: (p["last_undoable_ledger_id"] as string) || null,
+        lastUndoableEventType: (p["last_undoable_event_type"] as string) || null,
+        lastUndoableAt: (p["last_undoable_at"] as string) || null,
         customerName:
           (p["customer_name"] as string) ||
           (p["customer_phone"]
@@ -1656,8 +1739,7 @@ export const saveOnboardingProgressServerFn = createServerFn({ method: "POST" })
     const isPro = isProPlan(businessPlan);
     const effectiveTierMode = isPro && data.tierMode === "pro" ? "pro" : "free";
     const syncedPreset =
-      data.colorPreset ??
-      (data.brandColor ? nearestFreeColorPreset(data.brandColor) : undefined);
+      data.colorPreset ?? (data.brandColor ? nearestFreeColorPreset(data.brandColor) : undefined);
 
     const effectiveBrandColor =
       effectiveTierMode === "free" && syncedPreset
@@ -1842,5 +1924,755 @@ export const saveOnboardingProgressServerFn = createServerFn({ method: "POST" })
       step: targetStep,
       completed: isCompleted,
       templateId: resolvedTemplateId ?? null,
+    };
+  });
+
+// ============================================================================
+// Versioned Pass Lifecycle, Silent Cosmetic Sync, Undo, Pass Options & Recovery
+// ============================================================================
+
+async function pushSilentPassUpdatesForBusiness(params: {
+  db: ReturnType<typeof createServerSupabaseClient>;
+  business: {
+    id: string;
+    slug: string;
+    name_ar: string | null;
+    name_en: string | null;
+    logo_url: string | null;
+    brand_color: string | null;
+    accent_color: string | null;
+    offer_ar: string | null;
+    offer_en: string | null;
+    target_stamps: number | null;
+    template_id?: string | null;
+    custom_domain?: string | null;
+    design_version?: number | null;
+  };
+  passIds?: string[];
+}) {
+  const { db, business, passIds } = params;
+  const rawTemplateId =
+    business.template_id ??
+    (business.custom_domain?.startsWith("tpl_") ? business.custom_domain : null);
+  const branding = resolveRestaurantBranding({
+    brandColor: business.brand_color,
+    accentColor: business.accent_color,
+    templateId: rawTemplateId,
+    offerEn: business.offer_en,
+    offerAr: business.offer_ar,
+    nameEn: business.name_en,
+    nameAr: business.name_ar,
+  });
+
+  let query = db
+    .from("pass_instances")
+    .select(
+      "id,serial,wallet_serial,program_type,stamps,points,morphed,offer_version_id,preferred_lang,allow_geo_alerts",
+    )
+    .eq("business_id", business.id)
+    .not("wallet_serial", "is", null)
+    .limit(100);
+
+  if (passIds && passIds.length > 0) {
+    query = query.in("id", passIds);
+  }
+
+  const { data: passes } = await query;
+  if (!passes || passes.length === 0) {
+    return { synced: 0, failed: 0 };
+  }
+
+  const { data: offers } = await db
+    .from("offer_versions")
+    .select("id,target_stamps,reward_title_en,reward_title_ar")
+    .eq("business_id", business.id);
+  const offerMap = new Map(
+    (offers ?? []).map((o) => [
+      o.id as string,
+      o as {
+        id: string;
+        target_stamps: number;
+        reward_title_en: string;
+        reward_title_ar: string | null;
+      },
+    ]),
+  );
+
+  const designVersion = business.design_version ?? 1;
+  const results = await Promise.all(
+    passes.map(async (pass) => {
+      const offer = pass.offer_version_id ? offerMap.get(pass.offer_version_id as string) : null;
+      const targetStamps = offer?.target_stamps ?? business.target_stamps ?? 8;
+      const offerEn = offer?.reward_title_en || business.offer_en || "Special Reward";
+      const offerAr = offer?.reward_title_ar || business.offer_ar || null;
+      const preferredLang: "en" | "ar" = pass.preferred_lang === "ar" ? "ar" : "en";
+      const isStampCard = pass.program_type === "stamp" || pass.program_type === "coupon_morph";
+
+      let stripUrl: string | undefined;
+      let stripDataUri: string | undefined;
+      if (isStampCard && branding.tierMode === "pro") {
+        stripUrl = getPublicStripUrl(
+          business.slug,
+          pass.stamps,
+          targetStamps,
+          branding.brandHex,
+          branding.accentHex,
+          branding.stampIcon,
+          branding.stripStyle,
+          designVersion,
+        );
+        if (!stripUrl) {
+          try {
+            stripDataUri = generateStampStripDataUri({
+              targetStamps,
+              stamps: pass.stamps,
+              brandColor: branding.brandHex,
+              accentColor: branding.accentHex,
+              stampIcon: branding.stampIcon,
+              stripStyle: branding.stripStyle,
+            });
+          } catch {
+            // fallback
+          }
+        }
+      }
+
+      const passState: WalletPassState = {
+        serial: pass.serial,
+        businessName:
+          preferredLang === "ar"
+            ? business.name_ar || business.name_en || "Loyalty Pass"
+            : business.name_en || business.name_ar || "Loyalty Pass",
+        offer: offerEn,
+        offerAr,
+        preferredLang,
+        silent: true,
+        allowGeoAlerts: pass.allow_geo_alerts !== false,
+        programType: pass.program_type,
+        stamps: pass.stamps,
+        points: pass.points,
+        morphed: pass.morphed,
+        targetStamps,
+        brandColor: branding.brandHex,
+        accentColor: branding.accentHex,
+        stripUrl,
+        stripDataUri,
+        logoUrl: business.logo_url,
+        stampIcon: branding.stampIcon,
+        colorPreset: branding.colorPreset,
+        stripStyle: branding.stripStyle,
+        tierMode: branding.tierMode,
+      };
+
+      const res = await walletFetch(
+        "PUT",
+        `/passes/${encodeURIComponent(pass.wallet_serial!)}`,
+        buildWalletPassPayload(passState),
+      );
+      if (
+        !res.ok &&
+        (res.status === 400 ||
+          res.status === 403 ||
+          res.error?.toLowerCase().includes("pro") ||
+          res.error?.toLowerCase().includes("plan"))
+      ) {
+        return walletFetch(
+          "PUT",
+          `/passes/${encodeURIComponent(pass.wallet_serial!)}`,
+          buildBaselineWalletPassPayload(passState),
+        );
+      }
+      return res;
+    }),
+  );
+
+  const synced = results.filter((r) => r.ok).length;
+  return { synced, failed: results.length - synced };
+}
+
+const syncCosmeticSchema = z
+  .object({
+    accessToken: z.string().min(20),
+    businessId: z.string().uuid(),
+    nameEn: z.string().trim().max(120).optional().default(""),
+    nameAr: z.string().trim().max(120).optional().default(""),
+    brandColor: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+    accentColor: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+    logoUrl: z.string().max(500).nullable().optional(),
+    templateId: z.string().max(250).nullable().optional(),
+  })
+  .refine((d) => Boolean(d.nameEn.trim() || d.nameAr.trim()), {
+    message: "At least one business name (English or Arabic) is required",
+  });
+
+export const syncCosmeticDesignUpdate = createServerFn({ method: "POST" })
+  .validator((d: unknown) => syncCosmeticSchema.parse(d))
+  .handler(async ({ data }) => {
+    const userSupabase = createUserSupabaseClient(data.accessToken);
+    const {
+      data: { user },
+      error: userError,
+    } = await userSupabase.auth.getUser(data.accessToken);
+    if (userError || !user) {
+      throw new Error("Your merchant session expired. Sign in again.");
+    }
+
+    const admin = createAdminSupabaseClient();
+    const db = admin ?? userSupabase;
+
+    const { data: biz, error: bizErr } = await userSupabase
+      .from("businesses")
+      .select(
+        "id,slug,owner_id,name_ar,name_en,logo_url,brand_color,accent_color,offer_ar,offer_en,target_stamps,template_id,custom_domain,design_version",
+      )
+      .eq("id", data.businessId)
+      .maybeSingle();
+
+    if (bizErr || !biz) {
+      throw new Error("Business not found or access denied");
+    }
+
+    const finalNameEn = data.nameEn.trim() || data.nameAr.trim() || biz.name_en;
+    const finalNameAr = data.nameAr.trim() || data.nameEn.trim() || biz.name_ar;
+    const nextDesignVersion = (Number(biz.design_version) || 1) + 1;
+    const { error: updateErr } = await db
+      .from("businesses")
+      .update({
+        name_en: finalNameEn,
+        name_ar: finalNameAr,
+        brand_color: data.brandColor,
+        accent_color: data.accentColor,
+        logo_url: data.logoUrl ?? null,
+        template_id: data.templateId ?? biz.template_id ?? null,
+        design_version: nextDesignVersion,
+      })
+      .eq("id", biz.id);
+
+    if (updateErr) {
+      throw new Error(updateErr.message);
+    }
+
+    const syncResult = await pushSilentPassUpdatesForBusiness({
+      db,
+      business: {
+        ...biz,
+        name_en: finalNameEn,
+        name_ar: finalNameAr,
+        brand_color: data.brandColor,
+        accent_color: data.accentColor,
+        logo_url: data.logoUrl ?? null,
+        template_id: data.templateId ?? biz.template_id ?? null,
+        design_version: nextDesignVersion,
+      },
+    });
+
+    return {
+      ok: true as const,
+      designVersion: nextDesignVersion,
+      syncedPasses: syncResult.synced,
+      failedPasses: syncResult.failed,
+    };
+  });
+
+const publishOfferSchema = z
+  .object({
+    accessToken: z.string().min(20),
+    businessId: z.string().uuid(),
+    targetStamps: z.number().int().min(1).max(30),
+    rewardTitleEn: z.string().trim().max(200).nullable().optional(),
+    rewardTitleAr: z.string().trim().max(200).nullable().optional(),
+    // Optional cosmetic fields saved alongside rule publish
+    nameEn: z.string().trim().max(120).optional(),
+    nameAr: z.string().trim().max(120).optional(),
+    brandColor: z
+      .string()
+      .regex(/^#[0-9a-fA-F]{6}$/)
+      .optional(),
+    accentColor: z
+      .string()
+      .regex(/^#[0-9a-fA-F]{6}$/)
+      .optional(),
+    logoUrl: z.string().max(500).nullable().optional(),
+    templateId: z.string().max(250).nullable().optional(),
+  })
+  .refine((d) => Boolean(d.rewardTitleEn?.trim() || d.rewardTitleAr?.trim()), {
+    message: "At least one reward title (English or Arabic) is required",
+  });
+
+export const publishOfferVersionUpdate = createServerFn({ method: "POST" })
+  .validator((d: unknown) => publishOfferSchema.parse(d))
+  .handler(async ({ data }) => {
+    const userSupabase = createUserSupabaseClient(data.accessToken);
+    const {
+      data: { user },
+      error: userError,
+    } = await userSupabase.auth.getUser(data.accessToken);
+    if (userError || !user) {
+      throw new Error("Your merchant session expired. Sign in again.");
+    }
+
+    const { data: pubData, error: pubErr } = await userSupabase.rpc("publish_offer_version", {
+      _business_id: data.businessId,
+      _target_stamps: data.targetStamps,
+      _reward_title_en: data.rewardTitleEn?.trim() || null,
+      _reward_title_ar: data.rewardTitleAr?.trim() || null,
+    });
+
+    if (pubErr || !pubData) {
+      throw new Error(pubErr?.message || "Failed to publish new offer version");
+    }
+
+    const res = pubData as {
+      offer_version_id: string;
+      version: number;
+      migrated_count: number;
+      legacy_protected_count: number;
+      migrated_pass_ids?: string[];
+    };
+
+    const admin = createAdminSupabaseClient();
+    const db = admin ?? userSupabase;
+
+    // Also save any cosmetic edits that were changed in the same save
+    if (
+      data.brandColor ||
+      data.accentColor ||
+      data.nameEn ||
+      data.nameAr ||
+      data.templateId !== undefined
+    ) {
+      const { data: bizRow } = await db
+        .from("businesses")
+        .select("design_version")
+        .eq("id", data.businessId)
+        .maybeSingle();
+      const nextDesignVersion = (Number(bizRow?.design_version) || 1) + 1;
+      const cosmeticPatch: Record<string, unknown> = { design_version: nextDesignVersion };
+      const cleanNameEn = data.nameEn?.trim() || data.nameAr?.trim();
+      const cleanNameAr = data.nameAr?.trim() || data.nameEn?.trim();
+      if (cleanNameEn) cosmeticPatch["name_en"] = cleanNameEn;
+      if (cleanNameAr) cosmeticPatch["name_ar"] = cleanNameAr;
+      if (data.brandColor) cosmeticPatch["brand_color"] = data.brandColor;
+      if (data.accentColor) cosmeticPatch["accent_color"] = data.accentColor;
+      if (data.logoUrl !== undefined) cosmeticPatch["logo_url"] = data.logoUrl;
+      if (data.templateId !== undefined) cosmeticPatch["template_id"] = data.templateId;
+      await db.from("businesses").update(cosmeticPatch).eq("id", data.businessId);
+    }
+
+    const { data: biz } = await db
+      .from("businesses")
+      .select(
+        "id,slug,name_ar,name_en,logo_url,brand_color,accent_color,offer_ar,offer_en,target_stamps,template_id,custom_domain,design_version",
+      )
+      .eq("id", data.businessId)
+      .maybeSingle();
+
+    let syncedPasses = 0;
+    if (biz && res.migrated_pass_ids && res.migrated_pass_ids.length > 0) {
+      const syncResult = await pushSilentPassUpdatesForBusiness({
+        db,
+        business: biz,
+        passIds: res.migrated_pass_ids,
+      });
+      syncedPasses = syncResult.synced;
+    }
+
+    return {
+      ok: true as const,
+      offerVersionId: res.offer_version_id,
+      version: res.version,
+      migratedCount: res.migrated_count,
+      legacyProtectedCount: res.legacy_protected_count,
+      syncedPasses,
+    };
+  });
+
+const undoActionSchema = z.object({
+  slug: z.string().min(1).max(64),
+  cashierSession: z.string().regex(/^[a-f0-9]{64}$/),
+  ledgerId: z.string().uuid(),
+});
+
+export const undoCashierAction = createServerFn({ method: "POST" })
+  .validator((d: unknown) => undoActionSchema.parse(d))
+  .handler(async ({ data }) => {
+    const supabase = createServerSupabaseClient();
+    const admin = createAdminSupabaseClient();
+    const db = admin ?? supabase;
+
+    const { data: undoData, error: undoErr } = await supabase.rpc("cashier_undo_action", {
+      _slug: data.slug,
+      _session_token: data.cashierSession,
+      _ledger_id: data.ledgerId,
+    });
+
+    if (undoErr || !undoData) {
+      const sessionExpired = /Cashier session invalid or expired/i.test(undoErr?.message || "");
+      return {
+        ok: false as const,
+        sessionExpired,
+        error: undoErr?.message || "Failed to undo action",
+      };
+    }
+
+    const res = undoData as {
+      pass_serial: string;
+      wallet_serial: string | null;
+      stamps: number;
+      target_stamps: number;
+      offer_version: number;
+      offer_title_en: string;
+      offer_title_ar: string | null;
+      unlocked_rewards_count: number;
+      preferred_lang: "en" | "ar";
+      allow_geo_alerts: boolean;
+    };
+
+    let walletSynced = false;
+    if (res.wallet_serial) {
+      const biz = await fetchBusinessRowBySlug(db, supabase, data.slug);
+      if (biz) {
+        const rawTemplateId =
+          biz.template_id ?? (biz.custom_domain?.startsWith("tpl_") ? biz.custom_domain : null);
+        const branding = resolveRestaurantBranding({
+          brandColor: biz.brand_color,
+          accentColor: biz.accent_color,
+          templateId: rawTemplateId,
+          offerEn: res.offer_title_en,
+          offerAr: res.offer_title_ar,
+          nameEn: biz.name_en,
+          nameAr: biz.name_ar,
+        });
+        const stripUrl =
+          branding.tierMode === "pro"
+            ? getPublicStripUrl(
+                data.slug,
+                res.stamps,
+                res.target_stamps,
+                branding.brandHex,
+                branding.accentHex,
+                branding.stampIcon,
+                branding.stripStyle,
+                biz.design_version ?? 1,
+              )
+            : undefined;
+        const passState: WalletPassState = {
+          serial: res.pass_serial,
+          businessName:
+            res.preferred_lang === "ar"
+              ? biz.name_ar || biz.name_en || "Loyalty Pass"
+              : biz.name_en || biz.name_ar || "Loyalty Pass",
+          offer: res.offer_title_en || res.offer_title_ar || "",
+          offerAr: res.offer_title_ar,
+          preferredLang: res.preferred_lang,
+          silent: true,
+          unlockedRewardsCount: res.unlocked_rewards_count,
+          allowGeoAlerts: res.allow_geo_alerts,
+          programType: "stamp",
+          stamps: res.stamps,
+          points: 0,
+          morphed: false,
+          targetStamps: res.target_stamps,
+          brandColor: branding.brandHex,
+          accentColor: branding.accentHex,
+          stripUrl,
+          logoUrl: biz.logo_url,
+          stampIcon: branding.stampIcon,
+          colorPreset: branding.colorPreset,
+          stripStyle: branding.stripStyle,
+          tierMode: branding.tierMode,
+        };
+        let wf = await walletFetch(
+          "PUT",
+          `/passes/${encodeURIComponent(res.wallet_serial)}`,
+          buildWalletPassPayload(passState),
+        );
+        if (!wf.ok && (wf.status === 400 || wf.status === 403)) {
+          wf = await walletFetch(
+            "PUT",
+            `/passes/${encodeURIComponent(res.wallet_serial)}`,
+            buildBaselineWalletPassPayload(passState),
+          );
+        }
+        walletSynced = wf.ok;
+      }
+    }
+
+    return {
+      ok: true as const,
+      sessionExpired: false as const,
+      error: null,
+      walletSynced,
+      stamps: res.stamps,
+      targetStamps: res.target_stamps,
+      offerVersion: res.offer_version,
+      offerTitleEn: res.offer_title_en,
+      offerTitleAr: res.offer_title_ar,
+      unlockedRewardsCount: res.unlocked_rewards_count,
+    };
+  });
+
+const passOptionSchema = z.object({
+  slug: z.string().min(1).max(64),
+  cashierSession: z.string().regex(/^[a-f0-9]{64}$/),
+  serial: z.string().min(1).max(128),
+  option: z.enum(["allow_geo_alerts", "switch_to_latest_offer"]),
+  value: z.boolean().optional(),
+});
+
+export const updateCashierPassOption = createServerFn({ method: "POST" })
+  .validator((d: unknown) => passOptionSchema.parse(d))
+  .handler(async ({ data }) => {
+    const supabase = createServerSupabaseClient();
+    const admin = createAdminSupabaseClient();
+    const db = admin ?? supabase;
+
+    const { data: optData, error: optErr } = await supabase.rpc("cashier_update_pass_option", {
+      _slug: data.slug,
+      _session_token: data.cashierSession,
+      _serial: data.serial,
+      _option: data.option,
+      _value: data.value ?? null,
+    });
+
+    if (optErr || !optData) {
+      const sessionExpired = /Cashier session invalid or expired/i.test(optErr?.message || "");
+      return {
+        ok: false as const,
+        sessionExpired,
+        error: optErr?.message || "Failed to update pass option",
+      };
+    }
+
+    const res = optData as {
+      pass_serial: string;
+      wallet_serial: string | null;
+      allow_geo_alerts: boolean;
+      stamps: number;
+      target_stamps: number;
+      offer_version: number;
+      offer_title_en: string;
+      offer_title_ar: string | null;
+      preferred_lang: "en" | "ar";
+    };
+
+    if (res.wallet_serial) {
+      const biz = await fetchBusinessRowBySlug(db, supabase, data.slug);
+      if (biz) {
+        const rawTemplateId =
+          biz.template_id ?? (biz.custom_domain?.startsWith("tpl_") ? biz.custom_domain : null);
+        const branding = resolveRestaurantBranding({
+          brandColor: biz.brand_color,
+          accentColor: biz.accent_color,
+          templateId: rawTemplateId,
+          offerEn: res.offer_title_en,
+          offerAr: res.offer_title_ar,
+          nameEn: biz.name_en,
+          nameAr: biz.name_ar,
+        });
+        const stripUrl =
+          branding.tierMode === "pro"
+            ? getPublicStripUrl(
+                data.slug,
+                res.stamps,
+                res.target_stamps,
+                branding.brandHex,
+                branding.accentHex,
+                branding.stampIcon,
+                branding.stripStyle,
+                biz.design_version ?? 1,
+              )
+            : undefined;
+        const passState: WalletPassState = {
+          serial: res.pass_serial,
+          businessName:
+            res.preferred_lang === "ar"
+              ? biz.name_ar || biz.name_en || "Loyalty Pass"
+              : biz.name_en || biz.name_ar || "Loyalty Pass",
+          offer: res.offer_title_en,
+          offerAr: res.offer_title_ar,
+          preferredLang: res.preferred_lang,
+          silent: true,
+          allowGeoAlerts: res.allow_geo_alerts,
+          programType: "stamp",
+          stamps: res.stamps,
+          points: 0,
+          morphed: false,
+          targetStamps: res.target_stamps,
+          brandColor: branding.brandHex,
+          accentColor: branding.accentHex,
+          stripUrl,
+          logoUrl: biz.logo_url,
+          stampIcon: branding.stampIcon,
+          colorPreset: branding.colorPreset,
+          stripStyle: branding.stripStyle,
+          tierMode: branding.tierMode,
+        };
+        const wf = await walletFetch(
+          "PUT",
+          `/passes/${encodeURIComponent(res.wallet_serial)}`,
+          buildWalletPassPayload(passState),
+        );
+        if (!wf.ok && (wf.status === 400 || wf.status === 403)) {
+          await walletFetch(
+            "PUT",
+            `/passes/${encodeURIComponent(res.wallet_serial)}`,
+            buildBaselineWalletPassPayload(passState),
+          );
+        }
+      }
+    }
+
+    return {
+      ok: true as const,
+      sessionExpired: false as const,
+      error: null,
+      allowGeoAlerts: res.allow_geo_alerts,
+      stamps: res.stamps,
+      targetStamps: res.target_stamps,
+      offerVersion: res.offer_version,
+      offerTitleEn: res.offer_title_en,
+      offerTitleAr: res.offer_title_ar,
+    };
+  });
+
+const issueRecoverySchema = z.object({
+  // Owner auth
+  accessToken: z.string().min(20).optional(),
+  businessId: z.string().uuid().optional(),
+  // Cashier auth
+  slug: z.string().min(1).max(64).optional(),
+  cashierSession: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/)
+    .optional(),
+  // Target customer
+  passInstanceId: z.string().uuid().optional(),
+  query: z.string().trim().min(1).max(128).optional(),
+});
+
+export const issuePassRecoveryLink = createServerFn({ method: "POST" })
+  .validator((d: unknown) => issueRecoverySchema.parse(d))
+  .handler(async ({ data }) => {
+    const client = data.accessToken
+      ? createUserSupabaseClient(data.accessToken)
+      : createServerSupabaseClient();
+
+    const { data: recData, error: recErr } = await client.rpc("issue_pass_recovery_link", {
+      _business_id: data.businessId ?? null,
+      _pass_instance_id: data.passInstanceId ?? null,
+      _slug: data.slug ?? null,
+      _cashier_session: data.cashierSession ?? null,
+      _query: data.query ?? null,
+    });
+
+    if (recErr || !recData) {
+      return {
+        ok: false as const,
+        error: recErr?.message || "Could not issue pass recovery link",
+      };
+    }
+
+    const res = recData as {
+      token: string;
+      expires_at: string;
+      pass_instance_id: string;
+      pass_serial: string;
+      customer_phone: string | null;
+      stamps: number;
+      wallet_attached: boolean;
+      business_slug: string;
+      business_name_en: string;
+      business_name_ar: string;
+    };
+
+    return {
+      ok: true as const,
+      error: null,
+      token: res.token,
+      recoveryPath: `/recover/${res.token}`,
+      expiresAt: res.expires_at,
+      passInstanceId: res.pass_instance_id,
+      passSerial: res.pass_serial,
+      customerPhone: res.customer_phone,
+      stamps: res.stamps,
+      walletAttached: res.wallet_attached,
+      businessSlug: res.business_slug,
+      businessNameEn: res.business_name_en,
+      businessNameAr: res.business_name_ar,
+    };
+  });
+
+const redeemRecoverySchema = z.object({
+  token: z.string().min(32).max(128),
+});
+
+export const redeemPassRecoveryToken = createServerFn({ method: "GET" })
+  .validator((d: unknown) => redeemRecoverySchema.parse(d))
+  .handler(async ({ data }) => {
+    const supabase = createServerSupabaseClient();
+    const { data: recData, error } = await supabase.rpc("redeem_pass_recovery_token", {
+      _token: data.token.trim(),
+    });
+
+    if (error || !recData) {
+      return {
+        ok: false as const,
+        error: error?.message || "Recovery link is invalid or expired",
+      };
+    }
+
+    const res = recData as {
+      ok: boolean;
+      error?: string;
+      pass_serial?: string;
+      wallet_serial?: string | null;
+      stamps?: number;
+      target_stamps?: number;
+      offer_version?: number;
+      offer_title_en?: string;
+      offer_title_ar?: string | null;
+      unlocked_rewards_count?: number;
+      preferred_lang?: "en" | "ar";
+      business_slug?: string;
+      business_name_en?: string;
+      business_name_ar?: string;
+      brand_color?: string | null;
+      accent_color?: string | null;
+      logo_url?: string | null;
+      expires_at?: string;
+    };
+
+    if (!res.ok || !res.pass_serial) {
+      return {
+        ok: false as const,
+        error: res.error || "Recovery link is invalid or expired",
+      };
+    }
+
+    const shareUrl = res.wallet_serial
+      ? `https://walletwallet.dev/p/${encodeURIComponent(res.wallet_serial)}`
+      : null;
+
+    return {
+      ok: true as const,
+      error: null,
+      passSerial: res.pass_serial,
+      stamps: res.stamps ?? 0,
+      targetStamps: res.target_stamps ?? 8,
+      offerVersion: res.offer_version ?? 1,
+      offerTitleEn: res.offer_title_en ?? "",
+      offerTitleAr: res.offer_title_ar ?? null,
+      unlockedRewardsCount: res.unlocked_rewards_count ?? 0,
+      preferredLang: res.preferred_lang === "ar" ? ("ar" as const) : ("en" as const),
+      businessSlug: res.business_slug ?? "",
+      businessNameEn: res.business_name_en ?? "",
+      businessNameAr: res.business_name_ar ?? "",
+      brandColor: res.brand_color ?? "#059669",
+      accentColor: res.accent_color ?? "#F59E0B",
+      logoUrl: res.logo_url ?? null,
+      appleUrl: shareUrl,
+      googleUrl: shareUrl,
+      expiresAt: res.expires_at ?? null,
     };
   });

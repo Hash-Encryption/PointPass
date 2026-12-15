@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Apple, Check, Copy, Gift, Loader2, Phone, RefreshCw, Smartphone } from "lucide-react";
-import { useLocale } from "@/lib/i18n";
+import { resolveBilingualText, useLocale } from "@/lib/i18n";
 import { resolveSlugFromHost } from "@/lib/supabase";
 import {
   createWalletPass,
@@ -116,6 +116,7 @@ function ClaimPage() {
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [activePass, setActivePass] = useState<ActivePass | null>(null);
+  const [returningNotice, setReturningNotice] = useState(false);
   const [copied, setCopied] = useState(false);
   const [stampPulsing, setStampPulsing] = useState(false);
 
@@ -232,12 +233,18 @@ function ClaimPage() {
   const brandHex = branding.brandHex;
   const stampEmoji = branding.stampEmoji;
   const targetStamps = business?.stamps_required || 8;
-  const storeName = ar
-    ? business?.name_ar || business?.name || slug
-    : business?.name_en || business?.name || slug;
-  const storeOffer = ar
-    ? business?.offer_ar || "مكافأة خاصة عند اكتمال الأختام"
-    : business?.offer_en || "Special reward on completed card";
+  const storeName = resolveBilingualText(
+    business?.name_en || business?.name,
+    business?.name_ar,
+    locale,
+    slug,
+  );
+  const storeOffer = resolveBilingualText(
+    business?.offer_en,
+    business?.offer_ar,
+    locale,
+    ar ? "مكافأة خاصة عند اكتمال الأختام" : "Special reward on completed card",
+  );
 
   // SVG Strip Preview for Pro tier
   const stripSvg = useMemo(() => {
@@ -270,11 +277,13 @@ function ClaimPage() {
       }
 
       setLoading(true);
+      setReturningNotice(false);
       try {
         const res = await createWalletPass({
           data: {
             slug,
             phone: skipPhone ? undefined : trimmedPhone,
+            preferredLang: locale,
             brandColor: brandHex,
             accentColor: branding.accentHex,
             templateId: business?.template_id,
@@ -284,10 +293,11 @@ function ClaimPage() {
         });
 
         if (res.ok && res.alreadyEnrolled) {
+          setReturningNotice(true);
           toast.info(
             ar
-              ? "أنت مسجل بالفعل! افتح بطاقتك من Apple أو Google Wallet، أو اطلب من الكاشير البحث برقم جوالك."
-              : "You're already enrolled! Open your card in Apple/Google Wallet, or ask the cashier to look up your phone number.",
+              ? "لديك بطاقة بالفعل! افتح Apple Wallet أو Google Wallet، أو اطلب من الكاشير عرض باركود بطاقتك."
+              : "You already have a card! Open Apple Wallet or Google Wallet, or ask the cashier to show your Pass QR.",
           );
           return;
         }
@@ -362,6 +372,7 @@ function ClaimPage() {
       business?.offer_ar,
       business?.offer_en,
       business?.template_id,
+      locale,
       phone,
       slug,
       storageKey,
@@ -662,6 +673,27 @@ function ClaimPage() {
 
               {/* 3. CLEAN, SEAMLESS CLAIM CARD RIGHT UNDERNEATH */}
               <div className="rounded-3xl border border-white/10 bg-zinc-900/90 p-5 sm:p-6 shadow-2xl backdrop-blur-xl">
+                {returningNotice && (
+                  <div className="mb-4 rounded-2xl border border-emerald-500/35 bg-emerald-500/10 p-4 text-start">
+                    <div className="flex items-start gap-3">
+                      <div className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-xl bg-emerald-500/20 text-emerald-300">
+                        <Smartphone className="size-4" />
+                      </div>
+                      <div className="space-y-1">
+                        <p className="text-sm font-bold text-emerald-200">
+                          {ar
+                            ? "أهلاً بعودتك! لديك بطاقة مسجّلة بالفعل"
+                            : "Welcome back! You already have a card"}
+                        </p>
+                        <p className="text-xs leading-relaxed text-zinc-200">
+                          {ar
+                            ? "افتح Apple Wallet أو Google Wallet للوصول إلى بطاقتك، أو اطلب من الكاشير عرض باركود استعادة البطاقة لإضافتها من جديد."
+                            : "Open Apple Wallet or Google Wallet to view your card, or ask the cashier to show your Pass QR to re-add it."}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                )}
                 <form onSubmit={(e) => handleClaim(e, false)} className="space-y-4">
                   {/* Phone Input with Dynamic Brand Focus */}
                   <div className="space-y-1.5">

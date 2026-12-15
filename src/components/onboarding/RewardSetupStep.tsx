@@ -59,7 +59,9 @@ export function RewardSetupStep({
   const [targetStamps, setTargetStamps] = useState(initialTargetStamps);
   const [sarPerPoint, setSarPerPoint] = useState(initialSarPerPoint);
   const [pointsPerReward, setPointsPerReward] = useState(initialPointsPerReward);
-  const [showSecondary, setShowSecondary] = useState(false);
+  const [showSecondary, setShowSecondary] = useState(
+    Boolean(initialOfferAr && initialOfferEn && initialOfferAr !== initialOfferEn),
+  );
   const [saving, setSaving] = useState(false);
 
   async function handleContinue(e: React.FormEvent) {
@@ -206,7 +208,7 @@ export function RewardSetupStep({
                 className="inline-flex items-center gap-1.5 text-xs text-emerald-400 hover:text-emerald-300 transition-colors py-1"
               >
                 <Plus className="size-3.5" />
-                <span>+ إضافة اسم المكافأة بالإنجليزي (اختياري)</span>
+                <span>إضافة اسم المكافأة بالإنجليزي (اختياري)</span>
               </button>
             ) : (
               <div className="space-y-1.5 pt-1">
@@ -261,7 +263,7 @@ export function RewardSetupStep({
                 className="inline-flex items-center gap-1.5 text-xs text-emerald-400 hover:text-emerald-300 transition-colors py-1"
               >
                 <Plus className="size-3.5" />
-                <span>+ Add Arabic reward name (optional)</span>
+                <span>Add Arabic reward name (optional)</span>
               </button>
             ) : (
               <div className="space-y-1.5 pt-1">

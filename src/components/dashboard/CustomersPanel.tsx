@@ -13,13 +13,11 @@ import {
   Search,
   UserCheck,
   UserX,
-  Sparkles,
   ChevronRight,
   ChevronLeft,
   Loader2,
-  Calendar,
-  Building2,
   Filter,
+  RotateCcw,
 } from "lucide-react";
 
 interface CustomersPanelProps {
@@ -28,6 +26,7 @@ interface CustomersPanelProps {
   isOwnerUser: boolean;
   lockedBranchId?: string | null | undefined;
   assignedBranches?: { id: string; name_ar: string; name_en: string }[];
+  onRecoverCustomer?: (passInstanceId: string, label: string) => void;
 }
 
 type CustomerRow = {
@@ -56,6 +55,7 @@ export function CustomersPanel({
   isOwnerUser,
   lockedBranchId,
   assignedBranches = [],
+  onRecoverCustomer,
 }: CustomersPanelProps) {
   const { t } = useLocale();
   const [search, setSearch] = useState("");
@@ -302,6 +302,22 @@ export function CustomersPanel({
                       </div>
                     </div>
                   )}
+
+                  {isOwnerUser && onRecoverCustomer ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onRecoverCustomer(c.customer_id, c.phone || (ar ? "زائر" : "Guest"));
+                      }}
+                      className="h-8 border-amber-500/40 bg-amber-500/10 px-2.5 text-[11px] font-semibold text-amber-300 hover:bg-amber-500/20 hover:text-amber-200"
+                    >
+                      <RotateCcw className="size-3 me-1" />
+                      {ar ? "استعادة البطاقة" : "Recover Pass"}
+                    </Button>
+                  ) : null}
 
                   <Button
                     variant="ghost"

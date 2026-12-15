@@ -5,6 +5,7 @@ import {
   type WalletColorPreset,
   type WalletTierMode,
 } from "./wallet-tier.ts";
+import { resolveBilingualText } from "./bilingual.ts";
 
 export type { StripStyle, WalletColorPreset, WalletTierMode };
 
@@ -12,11 +13,18 @@ export type WalletPassState = {
   serial: string;
   businessName: string;
   offer: string;
+  offerAr?: string | null | undefined;
   programType: "stamp" | "points" | "coupon_morph";
   stamps: number;
   points: number;
   morphed: boolean;
   targetStamps: number;
+  unlockedRewardsCount?: number | undefined;
+  preferredLang?: "en" | "ar" | null | undefined;
+  silent?: boolean | undefined;
+  allowGeoAlerts?: boolean | undefined;
+  locations?:
+    Array<{ latitude: number; longitude: number; relevantText?: string }> | null | undefined;
   notification?: string;
   brandColor?: string | null | undefined;
   accentColor?: string | null | undefined;
@@ -86,19 +94,40 @@ export function resolveColorPreset(
 
 const RAW_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+function stripChangeMessages<T extends { changeMessage?: string }>(
+  fields: T[],
+  silent?: boolean,
+): T[] {
+  if (!silent) return fields;
+  return fields.map((f) => {
+    const copy = { ...f };
+    delete copy.changeMessage;
+    return copy;
+  });
+}
+
 /**
  * Builds a 100% Free-tier-compliant pass payload for Apple Wallet and Google Wallet.
  * Features a visual emoji stamp progress bar, header counter, and clean 2-column secondary fields.
  */
 export function buildBaselineWalletPassPayload(state: WalletPassState): Record<string, unknown> {
+  const isAr = state.preferredLang === "ar";
+  const isSilent = Boolean(state.silent);
   const isPoints = state.programType === "points";
   const isCoupon = state.programType === "coupon_morph" && !state.morphed;
   const target = Math.max(1, state.targetStamps || 8);
   const stamps = Math.max(0, state.stamps || 0);
   const emoji = iconToEmoji(state.stampIcon);
   const remainingCount = Math.max(0, target - stamps);
+  const hasUnlockedReward = stamps >= target || (state.unlockedRewardsCount ?? 0) > 0;
+  const effectiveOffer = resolveBilingualText(
+    state.offer,
+    state.offerAr,
+    isAr ? "ar" : "en",
+    isAr ? "مكافأة مجانية" : "Special Reward",
+  );
 
-  const rawName = (state.businessName || "Loyalty Pass").trim();
+  const rawName = (state.businessName || (isAr ? "بطاقة الولاء" : "Loyalty Pass")).trim();
   const logoText = emoji && !rawName.startsWith(emoji) ? `${emoji} ${rawName}` : rawName;
 
   const colorPreset = state.colorPreset || resolveColorPreset(state.brandColor, state.accentColor);
@@ -116,65 +145,66 @@ export function buildBaselineWalletPassPayload(state: WalletPassState): Record<s
     headerFields = [
       {
         key: "points_header",
-        label: "POINTS",
+        label: isAr ? "النقاط" : "POINTS",
         value: String(state.points),
-        changeMessage: "You now have %@ points",
+        changeMessage: isAr ? "رصيدك الآن %@ نقطة" : "You now have %@ points",
       },
     ];
     primaryFields = [
       {
         key: "points_primary",
-        label: "POINTS BALANCE",
+        label: isAr ? "رصيد النقاط" : "POINTS BALANCE",
         value: `${state.points} PTS`,
-        changeMessage: "Your balance is now %@",
+        changeMessage: isAr ? "رصيدك الآن %@" : "Your balance is now %@",
       },
     ];
     secondaryFields = [
       {
         key: "reward",
-        label: "REWARD",
-        value: state.offer || "Points Reward",
+        label: isAr ? "المكافأة" : "REWARD",
+        value: effectiveOffer,
       },
     ];
   } else if (isCoupon) {
     headerFields = [
       {
         key: "offer_header",
-        label: "OFFER",
-        value: "WELCOME",
-        changeMessage: "Your offer is %@",
+        label: isAr ? "العرض" : "OFFER",
+        value: isAr ? "ترحيب" : "WELCOME",
+        changeMessage: isAr ? "عرضك الآن %@" : "Your offer is %@",
       },
     ];
     primaryFields = [
       {
         key: "offer_primary",
-        label: "OFFER",
-        value: state.offer || "Special Offer",
+        label: isAr ? "العرض" : "OFFER",
+        value: effectiveOffer,
       },
     ];
     secondaryFields = [
       {
         key: "details",
-        label: "DETAILS",
-        value: "Scan at counter to redeem & unlock stamp card",
+        label: isAr ? "التفاصيل" : "DETAILS",
+        value: isAr
+          ? "اعرض البطاقة عند الكاشير للاستبدال وتفعيل الأختام"
+          : "Scan at counter to redeem & unlock stamp card",
       },
     ];
   } else {
-    // Stamp card (or morphed coupon)
     headerFields = [
       {
         key: "stamps_header",
-        label: "STAMPS",
+        label: isAr ? "الأختام" : "STAMPS",
         value: `${stamps}/${target}`,
-        changeMessage: "You now have %@ stamps",
+        changeMessage: isAr ? "لديك الآن %@ ختم" : "You now have %@ stamps",
       },
     ];
 
     let progressValue: string;
-    if (stamps >= target) {
-      progressValue = "🎁 REWARD UNLOCKED!";
+    if (hasUnlockedReward) {
+      progressValue = isAr ? "🎁 المكافأة جاهزة للاستبدال!" : "🎁 REWARD UNLOCKED!";
     } else {
-      const earned = Array(stamps).fill(emoji);
+      const earned = Array(Math.min(stamps, target)).fill(emoji);
       const unclaimedMiddleCount = Math.max(0, target - 1 - stamps);
       const middle = Array(unclaimedMiddleCount).fill("⚪");
       progressValue = [...earned, ...middle, "🎁"].join(" ");
@@ -183,34 +213,34 @@ export function buildBaselineWalletPassPayload(state: WalletPassState): Record<s
     primaryFields = [
       {
         key: "stamps_progress",
-        label: "STAMP PROGRESS",
+        label: isAr ? "تقدم الأختام" : "STAMP PROGRESS",
         value: progressValue,
-        changeMessage: "You now have %@ stamps",
+        changeMessage: isAr ? "لديك الآن %@ ختم" : "You now have %@ stamps",
       },
     ];
 
     secondaryFields = [
       {
         key: "remaining",
-        label: "REMAINING",
-        value: `${remainingCount} left`,
+        label: isAr ? "المتبقي" : "REMAINING",
+        value: isAr ? `${remainingCount} متبقية` : `${remainingCount} left`,
       },
       {
         key: "reward",
-        label: "REWARD",
-        value: state.offer || "Special Reward",
+        label: isAr ? "المكافأة" : "REWARD",
+        value: effectiveOffer,
       },
     ];
   }
 
   const backFields = [
     {
-      label: "NOTIFICATIONS",
-      value: state.notification ?? " ",
+      label: isAr ? "الإشعارات" : "NOTIFICATIONS",
+      value: isSilent ? " " : (state.notification ?? " "),
       changeMessage: "%@",
     },
     {
-      label: "PASS SERIAL",
+      label: isAr ? "رقم البطاقة" : "PASS SERIAL",
       value: state.serial,
     },
   ];
@@ -222,16 +252,22 @@ export function buildBaselineWalletPassPayload(state: WalletPassState): Record<s
     ...(isRawUuid ? {} : { barcodeAltText: state.serial }),
     barcodeFormat: "QR",
     logoText,
-    description: `Loyalty card for ${state.businessName}`,
-    headerFields,
-    primaryFields,
-    secondaryFields,
-    backFields,
+    description: isAr
+      ? `بطاقة الولاء لـ ${state.businessName}`
+      : `Loyalty card for ${state.businessName}`,
+    headerFields: stripChangeMessages(headerFields, isSilent),
+    primaryFields: stripChangeMessages(primaryFields, isSilent),
+    secondaryFields: stripChangeMessages(secondaryFields, isSilent),
+    backFields: stripChangeMessages(backFields, isSilent),
     colorPreset,
   };
 
-  if (state.notification) {
+  if (!isSilent && state.notification) {
     payload["notification"] = state.notification;
+  }
+
+  if (state.allowGeoAlerts !== false && state.locations && state.locations.length > 0) {
+    payload["locations"] = state.locations;
   }
 
   return payload;
@@ -247,54 +283,79 @@ export function buildWalletPassPayload(state: WalletPassState): Record<string, u
     return buildBaselineWalletPassPayload(state);
   }
 
+  const isAr = state.preferredLang === "ar";
+  const isSilent = Boolean(state.silent);
   const isPoints = state.programType === "points";
   const isCoupon = state.programType === "coupon_morph" && !state.morphed;
-  const label = isPoints ? "POINTS" : isCoupon ? "OFFER" : "STAMPS";
+  const effectiveOffer = resolveBilingualText(state.offer, state.offerAr, isAr ? "ar" : "en");
+  const label = isPoints
+    ? isAr
+      ? "النقاط"
+      : "POINTS"
+    : isCoupon
+      ? isAr
+        ? "العرض"
+        : "OFFER"
+      : isAr
+        ? "الأختام"
+        : "STAMPS";
   const value = isPoints
     ? String(state.points)
     : isCoupon
-      ? state.offer
+      ? effectiveOffer
       : `${state.stamps}/${state.targetStamps}`;
 
   const changeMessage = isPoints
-    ? "You now have %@ points"
+    ? isAr
+      ? "لديك الآن %@ نقطة"
+      : "You now have %@ points"
     : isCoupon
-      ? "Your offer is now %@"
-      : "You now have %@ stamps";
+      ? isAr
+        ? "عرضك الآن %@"
+        : "Your offer is now %@"
+      : isAr
+        ? "لديك الآن %@ ختم"
+        : "You now have %@ stamps";
 
-  const headerFields = [
-    {
-      label,
-      value,
-      changeMessage,
-    },
-  ];
+  const headerFields = stripChangeMessages(
+    [
+      {
+        label,
+        value,
+        changeMessage,
+      },
+    ],
+    isSilent,
+  );
 
   const secondaryFields = [
-    ...(state.offer
+    ...(effectiveOffer
       ? [
           {
-            label: isCoupon ? "DETAILS" : "REWARD",
-            value: state.offer,
+            label: isCoupon ? (isAr ? "التفاصيل" : "DETAILS") : isAr ? "المكافأة" : "REWARD",
+            value: effectiveOffer,
           },
         ]
       : []),
   ];
 
-  const backFields = [
-    {
-      label: "NOTIFICATIONS",
-      value: state.notification ?? " ",
-      changeMessage: "%@",
-    },
-    {
-      label: "PASS SERIAL",
-      value: state.serial,
-    },
-  ];
+  const backFields = stripChangeMessages(
+    [
+      {
+        label: isAr ? "الإشعارات" : "NOTIFICATIONS",
+        value: isSilent ? " " : (state.notification ?? " "),
+        changeMessage: "%@",
+      },
+      {
+        label: isAr ? "رقم البطاقة" : "PASS SERIAL",
+        value: state.serial,
+      },
+    ],
+    isSilent,
+  );
 
   const emoji = iconToEmoji(state.stampIcon);
-  const rawName = (state.businessName || "Loyalty Pass").trim();
+  const rawName = (state.businessName || (isAr ? "بطاقة الولاء" : "Loyalty Pass")).trim();
   const logoText = emoji && !rawName.startsWith(emoji) ? `${emoji} ${rawName}` : rawName;
 
   const isRawUuid = RAW_UUID_RE.test(state.serial.trim());
@@ -304,7 +365,9 @@ export function buildWalletPassPayload(state: WalletPassState): Record<string, u
     ...(isRawUuid ? {} : { barcodeAltText: state.serial }),
     barcodeFormat: "QR",
     logoText,
-    description: `Loyalty card for ${state.businessName}`,
+    description: isAr
+      ? `بطاقة الولاء لـ ${state.businessName}`
+      : `Loyalty card for ${state.businessName}`,
     headerFields,
     backFields,
     colorPreset: state.colorPreset || resolveColorPreset(state.brandColor, state.accentColor),
@@ -314,7 +377,7 @@ export function buildWalletPassPayload(state: WalletPassState): Record<string, u
     payload["secondaryFields"] = secondaryFields;
   }
 
-  if (state.notification) {
+  if (!isSilent && state.notification) {
     payload["notification"] = state.notification;
   }
 
@@ -322,13 +385,16 @@ export function buildWalletPassPayload(state: WalletPassState): Record<string, u
   if (effectiveStrip) {
     payload["stripURL"] = effectiveStrip;
   } else {
-    payload["primaryFields"] = [
-      {
-        label,
-        value,
-        changeMessage,
-      },
-    ];
+    payload["primaryFields"] = stripChangeMessages(
+      [
+        {
+          label,
+          value,
+          changeMessage,
+        },
+      ],
+      isSilent,
+    );
   }
 
   if (state.brandColor && /^#[0-9a-fA-F]{6}$/.test(state.brandColor)) {
@@ -337,6 +403,10 @@ export function buildWalletPassPayload(state: WalletPassState): Record<string, u
 
   if (state.logoUrl) {
     payload["logoURL"] = state.logoUrl;
+  }
+
+  if (state.allowGeoAlerts !== false && state.locations && state.locations.length > 0) {
+    payload["locations"] = state.locations;
   }
 
   return payload;

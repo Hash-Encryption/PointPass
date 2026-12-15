@@ -156,7 +156,7 @@ assert.equal(baseline.logoText, "🍔 Free Tier Business");
 assert.equal(baseline.colorPreset, "green");
 assert.equal(baseline.headerFields[0].label, "STAMPS");
 assert.equal(baseline.headerFields[0].value, "2/6");
-assert.equal(baseline.primaryFields[0].label, "STAMP PROGRESS 🍔");
+assert.equal(baseline.primaryFields[0].label, "STAMP PROGRESS");
 assert.equal(baseline.primaryFields[0].value, "🍔 🍔 ⚪ ⚪ ⚪ 🎁");
 assert.equal(baseline.secondaryFields[0].label, "REMAINING");
 assert.equal(baseline.secondaryFields[0].value, "4 left");
@@ -180,7 +180,7 @@ const welcomePass = buildBaselineWalletPassPayload({
 assert.equal(welcomePass.logoText, "🍔 Burger Bistro");
 assert.equal(welcomePass.colorPreset, "red");
 assert.equal(welcomePass.headerFields[0].value, "1/5");
-assert.equal(welcomePass.primaryFields[0].label, "STAMP PROGRESS 🍔");
+assert.equal(welcomePass.primaryFields[0].label, "STAMP PROGRESS");
 assert.equal(welcomePass.primaryFields[0].value, "🍔 ⚪ ⚪ ⚪ 🎁");
 assert.equal(welcomePass.secondaryFields[0].value, "4 left");
 assert.equal(welcomePass.secondaryFields[1].value, "Free burger meal of your choice 🍔");
@@ -201,7 +201,7 @@ const carwashPass = buildBaselineWalletPassPayload({
 });
 assert.equal(carwashPass.logoText, "🚗 Speedy Wash");
 assert.equal(carwashPass.colorPreset, "blue");
-assert.equal(carwashPass.primaryFields[0].label, "STAMP PROGRESS 🚗");
+assert.equal(carwashPass.primaryFields[0].label, "STAMP PROGRESS");
 assert.equal(carwashPass.primaryFields[0].value, "🚗 ⚪ ⚪ ⚪ 🎁");
 
 // Reward unlocked baseline state

@@ -2,34 +2,55 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
+  AlertTriangle,
   ArrowLeft,
+  BellOff,
   Camera,
   CameraOff,
   CheckCircle2,
+  ChevronDown,
   Coins,
+  Copy,
   Gift,
   Globe,
+  History,
   KeyRound,
   Lock,
   LogOut,
+  MessageCircle,
+  MoreHorizontal,
   Plus,
   QrCode,
   RefreshCw,
+  RotateCcw,
   Search,
   Sparkles,
   Stamp,
   Store,
+  Undo2,
   User,
   Zap,
 } from "lucide-react";
-import { useLocale } from "@/lib/i18n";
+import { resolveBilingualText, useLocale } from "@/lib/i18n";
 import { supabase } from "@/lib/supabase";
 import {
   getPublicBusinessBySlug,
+  issuePassRecoveryLink,
   lookupCustomerPass,
-  updateWalletPass,
+  undoCashierAction,
   unlockCashierTerminal,
+  updateCashierPassOption,
+  updateWalletPass,
 } from "@/lib/wallet.functions";
+import { LocalQrCode } from "@/components/LocalQrCode";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import {
   iconToEmoji,
   normalizeCashierLookupQuery,
@@ -79,6 +100,7 @@ type BusinessInfo = {
 };
 
 type ActivePassSheet = {
+  passInstanceId?: string | null | undefined;
   serial: string;
   phone: string | null;
   stamps: number;
@@ -87,6 +109,25 @@ type ActivePassSheet = {
   programType: "stamp" | "points" | "coupon_morph";
   morphed: boolean;
   offer: string;
+  offerTitleEn?: string | undefined;
+  offerTitleAr?: string | null | undefined;
+  offerVersion?: number | undefined;
+  isLegacyOffer?: boolean | undefined;
+  currentOfferVersion?: number | undefined;
+  currentOfferTargetStamps?: number | undefined;
+  currentOfferTitleEn?: string | undefined;
+  currentOfferTitleAr?: string | null | undefined;
+  unlockedRewardsCount?: number | undefined;
+  unlockedRewards?: Array<{
+    id: string;
+    reward_title_snapshot_en: string;
+    reward_title_snapshot_ar: string | null;
+    unlocked_at: string;
+    offer_version: number | null;
+  }>;
+  allowGeoAlerts?: boolean | undefined;
+  lastUndoableLedgerId?: string | null | undefined;
+  lastUndoableEventType?: string | null | undefined;
   customerName?: string | undefined;
   rewardsRedeemed?: number | undefined;
   totalStamps?: number | undefined;
@@ -252,6 +293,17 @@ export function CashierTerminal() {
   const [recentPasses, setRecentPasses] = useState<RecentPassItem[]>([]);
 
   // Active Post-Scan Customer Pass Sheet
+  const [passOptionsOpen, setPassOptionsOpen] = useState(false);
+  const [optionBusy, setOptionBusy] = useState(false);
+  const [undoing, setUndoing] = useState(false);
+  const [showSwitchOfferConfirm, setShowSwitchOfferConfirm] = useState(false);
+  const [recoveryQrDialog, setRecoveryQrDialog] = useState<{
+    open: boolean;
+    url: string;
+    serial: string;
+    phone: string | null;
+    stamps: number;
+  }>({ open: false, url: "", serial: "", phone: null, stamps: 0 });
   const [activePass, setActivePass] = useState<ActivePassSheet | null>(null);
   const [actionInProgress, setActionInProgress] = useState(false);
   const [stampCooldown, setStampCooldown] = useState(false);
@@ -636,6 +688,7 @@ export function CashierTerminal() {
       setRecentPasses(updatedRecents);
 
       setActivePass({
+        passInstanceId: res.passInstanceId ?? null,
         serial: res.serial || cleanSerial,
         phone: res.phone ?? null,
         stamps: currentStamps,
@@ -643,11 +696,25 @@ export function CashierTerminal() {
         targetStamps: res.targetStamps || business.target_stamps || 8,
         programType: res.programType || "stamp",
         morphed: res.morphed ?? false,
-        offer: passOffer,
+        offer: (ar ? res.offerTitleAr || res.offerTitleEn : res.offerTitleEn) || passOffer,
+        offerTitleEn: res.offerTitleEn || passOffer,
+        offerTitleAr: res.offerTitleAr ?? null,
+        offerVersion: res.offerVersion ?? 1,
+        isLegacyOffer: Boolean(res.isLegacyOffer),
+        currentOfferVersion: res.currentOfferVersion ?? 1,
+        currentOfferTargetStamps: res.currentOfferTargetStamps ?? business.target_stamps ?? 8,
+        currentOfferTitleEn: res.currentOfferTitleEn || "",
+        currentOfferTitleAr: res.currentOfferTitleAr ?? null,
+        unlockedRewardsCount: res.unlockedRewardsCount ?? 0,
+        unlockedRewards: res.unlockedRewards ?? [],
+        allowGeoAlerts: res.allowGeoAlerts !== false,
+        lastUndoableLedgerId: res.lastUndoableLedgerId ?? null,
+        lastUndoableEventType: res.lastUndoableEventType ?? null,
         customerName: res.customerName,
         rewardsRedeemed: res.rewardsRedeemed,
         totalStamps: res.totalStamps,
       });
+      setPassOptionsOpen(false);
 
       toast.success(
         ar
@@ -716,6 +783,7 @@ export function CashierTerminal() {
       setRecentPasses(updatedRecents);
 
       setActivePass({
+        passInstanceId: res.passInstanceId ?? null,
         serial: cleanSerial,
         phone: res.phone ?? null,
         stamps: currentStamps,
@@ -723,11 +791,25 @@ export function CashierTerminal() {
         targetStamps: res.targetStamps || business.target_stamps || 8,
         programType: res.programType || "stamp",
         morphed: res.morphed ?? false,
-        offer: passOffer,
+        offer: (ar ? res.offerTitleAr || res.offerTitleEn : res.offerTitleEn) || passOffer,
+        offerTitleEn: res.offerTitleEn || passOffer,
+        offerTitleAr: res.offerTitleAr ?? null,
+        offerVersion: res.offerVersion ?? 1,
+        isLegacyOffer: Boolean(res.isLegacyOffer),
+        currentOfferVersion: res.currentOfferVersion ?? 1,
+        currentOfferTargetStamps: res.currentOfferTargetStamps ?? business.target_stamps ?? 8,
+        currentOfferTitleEn: res.currentOfferTitleEn || "",
+        currentOfferTitleAr: res.currentOfferTitleAr ?? null,
+        unlockedRewardsCount: res.unlockedRewardsCount ?? 0,
+        unlockedRewards: res.unlockedRewards ?? [],
+        allowGeoAlerts: res.allowGeoAlerts !== false,
+        lastUndoableLedgerId: res.lastUndoableLedgerId ?? null,
+        lastUndoableEventType: res.lastUndoableEventType ?? null,
         customerName: res.customerName,
         rewardsRedeemed: res.rewardsRedeemed,
         totalStamps: res.totalStamps,
       });
+      setPassOptionsOpen(false);
 
       toast.success(
         ar
@@ -848,6 +930,17 @@ export function CashierTerminal() {
               points: nextPoints,
               morphed: res.morphed ?? prev.morphed,
               targetStamps: target,
+              offer:
+                (ar ? res.offerTitleAr || res.offerTitleEn : res.offerTitleEn) ||
+                res.businessOffer ||
+                prev.offer,
+              offerTitleEn: res.offerTitleEn ?? prev.offerTitleEn,
+              offerTitleAr: res.offerTitleAr ?? prev.offerTitleAr,
+              offerVersion: res.offerVersion ?? prev.offerVersion,
+              isLegacyOffer: res.upgradedToLatest ? false : prev.isLegacyOffer,
+              unlockedRewardsCount: res.unlockedRewardsCount ?? prev.unlockedRewardsCount,
+              lastUndoableLedgerId: res.ledgerId ?? prev.lastUndoableLedgerId,
+              lastUndoableEventType: action === "redeem" ? "reward_redeem" : "stamp_add",
               justUpdated: true,
               walletSynced: syncStatus.synced,
               walletSync: syncStatus,
@@ -869,11 +962,163 @@ export function CashierTerminal() {
     }
   }
 
+  async function handleUndoLastAction() {
+    if (!activePass?.lastUndoableLedgerId || !business || !cashierSession || undoing) return;
+    setUndoing(true);
+    try {
+      const res = await undoCashierAction({
+        data: {
+          slug: business.business_slug,
+          cashierSession,
+          ledgerId: activePass.lastUndoableLedgerId,
+        },
+      });
+      if (!res.ok) {
+        if (res.sessionExpired) lockTerminal(false);
+        toast.error(res.error || (ar ? "تعذر التراجع عن العملية" : "Could not undo action"));
+        return;
+      }
+      setActivePass((prev) =>
+        prev
+          ? {
+              ...prev,
+              stamps: res.stamps,
+              targetStamps: res.targetStamps,
+              offerVersion: res.offerVersion,
+              offer: (ar ? res.offerTitleAr || res.offerTitleEn : res.offerTitleEn) || prev.offer,
+              isLegacyOffer:
+                prev.currentOfferVersion !== undefined
+                  ? res.offerVersion < prev.currentOfferVersion
+                  : prev.isLegacyOffer,
+              unlockedRewardsCount: res.unlockedRewardsCount,
+              lastUndoableLedgerId: null,
+              lastUndoableEventType: null,
+              actionMessage: ar
+                ? `تم التراجع بنجاح. الرصيد الحالي ${res.stamps}/${res.targetStamps}`
+                : `Undone. Balance restored to ${res.stamps}/${res.targetStamps}`,
+            }
+          : null,
+      );
+      toast.success(ar ? "تم التراجع عن آخر عملية بنجاح" : "Last action undone");
+    } catch {
+      toast.error(ar ? "تعذر التراجع عن العملية" : "Failed to undo");
+    } finally {
+      setUndoing(false);
+    }
+  }
+
+  async function handleToggleGeoAlerts() {
+    if (!activePass || !business || !cashierSession || optionBusy) return;
+    setOptionBusy(true);
+    try {
+      const nextVal = !(activePass.allowGeoAlerts !== false);
+      const res = await updateCashierPassOption({
+        data: {
+          slug: business.business_slug,
+          cashierSession,
+          serial: activePass.serial,
+          option: "allow_geo_alerts",
+          value: nextVal,
+        },
+      });
+      if (!res.ok) {
+        if (res.sessionExpired) lockTerminal(false);
+        toast.error(res.error || (ar ? "تعذر تحديث الإعداد" : "Failed to update alert preference"));
+        return;
+      }
+      setActivePass((prev) => (prev ? { ...prev, allowGeoAlerts: res.allowGeoAlerts } : null));
+      toast.success(
+        res.allowGeoAlerts
+          ? ar
+            ? "تم تفعيل تنبيهات القرب لهذه البطاقة"
+            : "Nearby alerts enabled for this pass"
+          : ar
+            ? "تم إيقاف تنبيهات القرب لهذه البطاقة"
+            : "Nearby alerts muted for this pass",
+      );
+    } finally {
+      setOptionBusy(false);
+    }
+  }
+
+  async function handleSwitchToLatestOffer() {
+    if (!activePass || !business || !cashierSession || optionBusy) return;
+    setOptionBusy(true);
+    try {
+      const res = await updateCashierPassOption({
+        data: {
+          slug: business.business_slug,
+          cashierSession,
+          serial: activePass.serial,
+          option: "switch_to_latest_offer",
+        },
+      });
+      if (!res.ok) {
+        if (res.sessionExpired) lockTerminal(false);
+        toast.error(res.error || (ar ? "تعذر الترقية للعرض الجديد" : "Could not switch offer"));
+        return;
+      }
+      setShowSwitchOfferConfirm(false);
+      setActivePass((prev) =>
+        prev
+          ? {
+              ...prev,
+              targetStamps: res.targetStamps,
+              offerVersion: res.offerVersion,
+              offer: (ar ? res.offerTitleAr || res.offerTitleEn : res.offerTitleEn) || prev.offer,
+              isLegacyOffer: false,
+            }
+          : null,
+      );
+      toast.success(
+        ar
+          ? `تمت ترقية البطاقة للعرض الجديد (${res.stamps}/${res.targetStamps})`
+          : `Switched to latest offer (${res.stamps}/${res.targetStamps})`,
+      );
+    } finally {
+      setOptionBusy(false);
+    }
+  }
+
+  async function handleReopenPassQr() {
+    if (!activePass || !business || !cashierSession || optionBusy) return;
+    setOptionBusy(true);
+    try {
+      const res = await issuePassRecoveryLink({
+        data: {
+          slug: business.business_slug,
+          cashierSession,
+          ...(activePass.passInstanceId
+            ? { passInstanceId: activePass.passInstanceId }
+            : { query: activePass.serial }),
+        },
+      });
+      if (!res.ok) {
+        toast.error(
+          res.error || (ar ? "تعذر إصدار باركود الاستعادة" : "Could not generate recovery QR"),
+        );
+        return;
+      }
+      const origin =
+        typeof window !== "undefined" ? window.location.origin : "https://pointpass.pages.dev";
+      setRecoveryQrDialog({
+        open: true,
+        url: `${origin}${res.recoveryPath}`,
+        serial: res.passSerial,
+        phone: res.customerPhone,
+        stamps: res.stamps,
+      });
+    } finally {
+      setOptionBusy(false);
+    }
+  }
+
   function handleNextCustomer() {
     if (cooldownTimerRef.current) clearTimeout(cooldownTimerRef.current);
     setStampCooldown(false);
     pendingOpRef.current = null;
     setActivePass(null);
+    setPassOptionsOpen(false);
     setManualInput("");
     if (activeMode === "camera") {
       void startScan();
@@ -887,7 +1132,10 @@ export function CashierTerminal() {
   // =========================================================================
   if (!business) {
     return (
-      <div className="min-h-screen bg-[#09090b] text-zinc-100 flex flex-col justify-between p-4 relative selection:bg-emerald-500/30 selection:text-emerald-200">
+      <div
+        dir={ar ? "rtl" : "ltr"}
+        className="min-h-screen bg-[#09090b] text-zinc-100 flex flex-col justify-between p-4 relative selection:bg-emerald-500/30 selection:text-emerald-200"
+      >
         {/* Subtle top emerald glow */}
         <div className="fixed inset-0 pointer-events-none bg-[radial-gradient(ellipse_at_top,_rgba(16,185,129,0.12),_transparent_65%)] -z-10" />
 
@@ -900,16 +1148,14 @@ export function CashierTerminal() {
             <ArrowLeft className="size-3.5" />
             <span>{ar ? "لوحة التحكم" : "Dashboard"}</span>
           </Link>
-          <Button
+          <button
             type="button"
-            variant="ghost"
-            size="sm"
-            className="text-xs text-zinc-400 hover:text-white"
             onClick={toggle}
+            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-zinc-700 bg-zinc-900 px-3 py-1 text-xs font-semibold text-zinc-100 hover:bg-zinc-800"
           >
-            <Globe className="size-3.5 me-1 text-zinc-500" />
-            <span>{ar ? "English" : "العربية"}</span>
-          </Button>
+            <Globe className="size-3.5 text-emerald-400" />
+            <span>{ar ? "EN" : "العربية"}</span>
+          </button>
         </div>
 
         {/* Center Card */}
@@ -1062,7 +1308,10 @@ export function CashierTerminal() {
   // 2. UNLOCKED HIGH-SPEED POS TERMINAL SCREEN
   // =========================================================================
   return (
-    <div className="min-h-screen bg-[#09090b] text-zinc-100 flex flex-col selection:bg-emerald-500/30 selection:text-emerald-200">
+    <div
+      dir={ar ? "rtl" : "ltr"}
+      className="min-h-screen bg-[#09090b] text-zinc-100 flex flex-col selection:bg-emerald-500/30 selection:text-emerald-200"
+    >
       {/* Top emerald atmospheric glow */}
       <div className="fixed inset-0 pointer-events-none bg-[radial-gradient(ellipse_at_top,_rgba(16,185,129,0.10),_transparent_60%)] -z-10" />
 
@@ -1091,7 +1340,7 @@ export function CashierTerminal() {
               </span>
               <div className="min-w-0">
                 <div className="font-bold text-xs sm:text-sm text-zinc-100 truncate">
-                  {ar ? business.name_ar : business.name_en}
+                  {resolveBilingualText(business.name_en, business.name_ar, locale)}
                 </div>
                 <div className="text-[10px] text-zinc-400 flex items-center gap-1.5 truncate">
                   <span className="font-mono text-emerald-400">@{business.business_slug}</span>
@@ -1112,15 +1361,14 @@ export function CashierTerminal() {
 
           {/* Right: Language & Lock */}
           <div className="flex items-center gap-1.5 shrink-0">
-            <Button
-              size="sm"
-              variant="ghost"
+            <button
+              type="button"
               onClick={toggle}
-              className="h-8 px-2 text-xs text-zinc-400 hover:text-zinc-200"
+              className="inline-flex h-8 items-center gap-1 rounded-full border border-zinc-700 bg-zinc-900 px-2.5 text-xs font-semibold text-zinc-100 hover:bg-zinc-800"
             >
-              <Globe className="size-3.5 me-1 text-zinc-500" />
+              <Globe className="size-3.5 text-emerald-400" />
               <span>{ar ? "EN" : "العربية"}</span>
-            </Button>
+            </button>
             <Button
               size="sm"
               variant="outline"
@@ -1227,9 +1475,27 @@ export function CashierTerminal() {
 
             {/* Live Progress Display */}
             <div className="space-y-3">
-              <div className="flex items-baseline justify-between">
+              {/* Legacy Version Pill */}
+              {activePass.isLegacyOffer && (
+                <div className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/40 bg-amber-500/15 px-3 py-1 text-xs font-semibold text-amber-300">
+                  <History className="size-3.5 shrink-0" />
+                  <span>
+                    {ar
+                      ? `العرض السابق (${activePass.targetStamps} أختام)`
+                      : `Previous Offer (${activePass.targetStamps} stamps)`}
+                  </span>
+                </div>
+              )}
+
+              <div className="flex items-baseline justify-between gap-2">
                 <div>
-                  <div className="text-2xl sm:text-3xl font-extrabold tracking-tight text-zinc-100 font-mono">
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-emerald-400">
+                    {ar ? "الرصيد الحي" : "Live Balance"}
+                  </div>
+                  <div
+                    dir="ltr"
+                    className="text-2xl sm:text-3xl font-extrabold tracking-tight text-zinc-100 font-mono"
+                  >
                     {activePass.programType === "points" ? (
                       <>
                         {activePass.points}{" "}
@@ -1246,14 +1512,20 @@ export function CashierTerminal() {
                       </>
                     )}
                   </div>
-                  <div className="text-xs text-zinc-400 mt-0.5">
-                    {activePass.stamps >= activePass.targetStamps
+                  <div className="text-xs text-zinc-300 mt-0.5">
+                    {activePass.stamps >= activePass.targetStamps ||
+                    (activePass.unlockedRewardsCount ?? 0) > 0
                       ? ar
-                        ? `🎉 حقق العميل المكافأة: ${activePass.offer}`
-                        : `🎉 Reward unlocked: ${activePass.offer}`
+                        ? `مكافأة جاهزة: ${activePass.offer}`
+                        : `Reward ready: ${activePass.offer}`
                       : ar
                         ? `متبقي ${Math.max(0, activePass.targetStamps - activePass.stamps)} أختام للحصول على: ${activePass.offer}`
                         : `${Math.max(0, activePass.targetStamps - activePass.stamps)} left for: ${activePass.offer}`}
+                  </div>
+                  <div className="text-[10px] text-zinc-400 mt-0.5">
+                    {ar
+                      ? "تتحدث بطاقة العميل تلقائياً عند اتصال جواله بالإنترنت."
+                      : "Offline phones refresh automatically once reconnected."}
                   </div>
                 </div>
 
@@ -1293,30 +1565,53 @@ export function CashierTerminal() {
               )}
             </div>
 
-            {/* Action Confirmation Banner */}
-            {activePass.actionMessage && (
-              <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-center space-y-1.5 animate-in fade-in duration-200">
-                <div className="text-xs text-emerald-300 font-medium">
-                  {activePass.actionMessage}
-                </div>
-                {activePass.walletSync && (
-                  <div className="text-[11px] font-mono flex items-center justify-center gap-1.5 pt-1 border-t border-emerald-500/20">
-                    {activePass.walletSync.synced ? (
-                      <span className="text-emerald-400 font-semibold inline-flex items-center gap-1">
-                        <span>🟢</span>
-                        <span>Synced to Apple Wallet (Live)</span>
-                      </span>
-                    ) : (
-                      <span className="text-amber-400 font-semibold inline-flex items-center gap-1">
-                        <span>🟡</span>
-                        <span>
-                          Saved to DB — Wallet Sync Pending (
-                          {activePass.walletSync.status || activePass.walletSync.error})
-                        </span>
-                      </span>
-                    )}
+            {/* Action Confirmation Banner + 5-10 min Undo */}
+            {(activePass.actionMessage || activePass.lastUndoableLedgerId) && (
+              <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 space-y-2 animate-in fade-in duration-200">
+                {activePass.actionMessage && (
+                  <div className="text-xs text-emerald-300 font-medium text-center">
+                    {activePass.actionMessage}
                   </div>
                 )}
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  {activePass.walletSync ? (
+                    <div className="text-[11px] font-mono flex items-center gap-1.5">
+                      {activePass.walletSync.synced ? (
+                        <span className="text-emerald-400 font-semibold">
+                          {ar ? "تمت المزامنة مع المحفظة" : "Synced to Wallet (Live)"}
+                        </span>
+                      ) : (
+                        <span className="text-amber-300 font-semibold">
+                          {ar
+                            ? `محفوظ بالقاعدة (المزامنة معلقة: ${activePass.walletSync.status || activePass.walletSync.error})`
+                            : `Saved to DB (Wallet Sync Pending: ${activePass.walletSync.status || activePass.walletSync.error})`}
+                        </span>
+                      )}
+                    </div>
+                  ) : (
+                    <span />
+                  )}
+
+                  {activePass.lastUndoableLedgerId && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={undoing}
+                      onClick={() => void handleUndoLastAction()}
+                      className="h-8 border-amber-500/40 bg-amber-500/15 px-2.5 text-xs font-bold text-amber-200 hover:bg-amber-500/25"
+                    >
+                      <Undo2 className="size-3.5 me-1" />
+                      {undoing
+                        ? ar
+                          ? "جاري التراجع..."
+                          : "Undoing..."
+                        : ar
+                          ? "تراجع عن آخر عملية"
+                          : "Undo last action"}
+                    </Button>
+                  )}
+                </div>
               </div>
             )}
 
@@ -1349,105 +1644,361 @@ export function CashierTerminal() {
                         : "Log SAR & Earn Points"}
                   </Button>
                 </div>
-              ) : (() => {
-                /* Stamp card program */
-                const isRewardReady = activePass.stamps >= activePass.targetStamps;
-                const stampDisabled = actionInProgress || stampCooldown;
+              ) : (
+                (() => {
+                  /* Stamp card program */
+                  const hasFrozenRewards = (activePass.unlockedRewardsCount ?? 0) > 0;
+                  const isRewardReady =
+                    hasFrozenRewards || activePass.stamps >= activePass.targetStamps;
+                  const stampDisabled = actionInProgress || stampCooldown;
+                  const oldestReward = activePass.unlockedRewards?.[0];
+                  const rewardLabel = oldestReward
+                    ? ar
+                      ? oldestReward.reward_title_snapshot_ar ||
+                        oldestReward.reward_title_snapshot_en
+                      : oldestReward.reward_title_snapshot_en
+                    : activePass.offer;
 
-                const redeemButton = isRewardReady ? (
-                  <Button
-                    className="h-14 w-full rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-bold text-base sm:text-lg shadow-lg shadow-amber-500/25 active:scale-[0.99] transition-all"
-                    disabled={actionInProgress}
-                    onClick={() => void handleApplyAction("redeem")}
-                  >
-                    <Gift className="me-2 size-6" />
-                    {actionInProgress
-                      ? ar
-                        ? "جاري تسليم المكافأة..."
-                        : "Redeeming..."
-                      : ar
-                        ? `🎁 صرف المكافأة (${activePass.offer})`
-                        : `🎁 Redeem Reward (${activePass.offer})`}
-                  </Button>
-                ) : null;
-
-                const stampControls = (
-                  <>
-                    <Button
-                      variant={isRewardReady ? "outline" : "default"}
-                      className={
-                        isRewardReady
-                          ? "h-11 w-full rounded-xl border-zinc-700 bg-zinc-900/60 hover:bg-zinc-800 text-zinc-300 font-semibold text-sm transition-all"
-                          : "h-14 w-full rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-bold text-lg shadow-lg shadow-emerald-500/20 active:scale-[0.99] transition-all disabled:opacity-60"
-                      }
-                      disabled={stampDisabled}
-                      onClick={() => void handleApplyAction("stamp", 1)}
-                    >
-                      <Stamp className="me-2 size-5" />
-                      {actionInProgress
-                        ? ar
-                          ? "جاري التحديث والمزامنة..."
-                          : "Syncing Wallet..."
-                        : stampCooldown
+                  const redeemButton = isRewardReady ? (
+                    <div className="rounded-2xl border border-emerald-500/40 bg-emerald-500/10 p-3.5 space-y-2.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-emerald-300">
+                            <Gift className="size-4" />
+                            <span>
+                              {ar
+                                ? `مكافأة جاهزة${(activePass.unlockedRewardsCount ?? 0) > 1 ? ` (${activePass.unlockedRewardsCount})` : ""}`
+                                : `Reward Ready${(activePass.unlockedRewardsCount ?? 0) > 1 ? ` (${activePass.unlockedRewardsCount})` : ""}`}
+                            </span>
+                          </div>
+                          <p className="mt-0.5 text-sm font-bold text-white">{rewardLabel}</p>
+                          {activePass.isLegacyOffer && (
+                            <p className="mt-0.5 text-[11px] text-emerald-200/90">
+                              {ar
+                                ? "ستتم ترقية البطاقة تلقائياً للعرض الجديد بعد الصرف."
+                                : "Card will automatically upgrade to the latest offer after redeeming."}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                      <Button
+                        className="h-13 w-full rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-extrabold text-base shadow-lg shadow-emerald-500/20 active:scale-[0.99] transition-all"
+                        disabled={actionInProgress}
+                        onClick={() => void handleApplyAction("redeem")}
+                      >
+                        <Gift className="me-2 size-5" />
+                        {actionInProgress
                           ? ar
-                            ? "تم الختم ✓ انتظر لحظة..."
-                            : "Stamped ✓ Just a moment..."
+                            ? "جاري تسليم المكافأة..."
+                            : "Redeeming..."
                           : ar
-                            ? "+1 ختم (إضافة ختم)"
-                            : "+1 Stamp"}
-                    </Button>
-
-                    {/* Quick Multiplier Pills: +2, +3, +5 Stamps */}
-                    <div className={`grid grid-cols-3 gap-2 ${isRewardReady ? "opacity-75" : ""}`}>
-                      {[2, 3, 5].map((multiplier) => (
-                        <Button
-                          key={multiplier}
-                          type="button"
-                          variant="secondary"
-                          disabled={stampDisabled}
-                          className="h-11 rounded-xl bg-zinc-800/80 hover:bg-zinc-700 text-zinc-200 border border-zinc-700/60 font-semibold text-xs sm:text-sm active:scale-95"
-                          onClick={() => void handleApplyAction("stamp", multiplier)}
-                        >
-                          <Plus className="size-3.5 me-1 text-emerald-400" />
-                          <span>{ar ? `+${multiplier} أختام` : `+${multiplier} Stamps`}</span>
-                        </Button>
-                      ))}
+                            ? `صرف المكافأة (${rewardLabel})`
+                            : `Redeem Reward (${rewardLabel})`}
+                      </Button>
                     </div>
-                  </>
-                );
+                  ) : null;
 
-                return isRewardReady ? (
-                  <>
-                    {redeemButton}
-                    <div className="pt-1 space-y-2">
-                      <p className="text-[11px] text-amber-400/90 text-center font-medium">
-                        {ar
-                          ? "البطاقة مكتملة وجاهزة للصرف — أو أضف أختام إضافية:"
-                          : "Card is full & ready to redeem — or add extra stamps:"}
-                      </p>
-                      {stampControls}
-                    </div>
-                  </>
-                ) : (
-                  stampControls
-                );
-              })()}
+                  const stampControls = (
+                    <>
+                      <Button
+                        variant={isRewardReady ? "outline" : "default"}
+                        className={
+                          isRewardReady
+                            ? "h-11 w-full rounded-xl border-zinc-700 bg-zinc-900/60 hover:bg-zinc-800 text-zinc-300 font-semibold text-sm transition-all"
+                            : "h-14 w-full rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-bold text-lg shadow-lg shadow-emerald-500/20 active:scale-[0.99] transition-all disabled:opacity-60"
+                        }
+                        disabled={stampDisabled}
+                        onClick={() => void handleApplyAction("stamp", 1)}
+                      >
+                        <Stamp className="me-2 size-5" />
+                        {actionInProgress
+                          ? ar
+                            ? "جاري التحديث والمزامنة..."
+                            : "Syncing Wallet..."
+                          : stampCooldown
+                            ? ar
+                              ? "تم الختم ✓ انتظر لحظة..."
+                              : "Stamped ✓ Just a moment..."
+                            : ar
+                              ? "+1 ختم (إضافة ختم)"
+                              : "+1 Stamp"}
+                      </Button>
+
+                      {/* Quick Multiplier Pills: +2, +3, +5 Stamps */}
+                      <div
+                        className={`grid grid-cols-3 gap-2 ${isRewardReady ? "opacity-75" : ""}`}
+                      >
+                        {[2, 3, 5].map((multiplier) => (
+                          <Button
+                            key={multiplier}
+                            type="button"
+                            variant="secondary"
+                            disabled={stampDisabled}
+                            className="h-11 rounded-xl bg-zinc-800/80 hover:bg-zinc-700 text-zinc-200 border border-zinc-700/60 font-semibold text-xs sm:text-sm active:scale-95"
+                            onClick={() => void handleApplyAction("stamp", multiplier)}
+                          >
+                            <Plus className="size-3.5 me-1 text-emerald-400" />
+                            <span>{ar ? `+${multiplier} أختام` : `+${multiplier} Stamps`}</span>
+                          </Button>
+                        ))}
+                      </div>
+                    </>
+                  );
+
+                  return isRewardReady ? (
+                    <>
+                      {redeemButton}
+                      <div className="pt-1 space-y-2">
+                        <p className="text-[11px] text-amber-400/90 text-center font-medium">
+                          {ar
+                            ? "البطاقة مكتملة وجاهزة للصرف — أو أضف أختام إضافية:"
+                            : "Card is full & ready to redeem — or add extra stamps:"}
+                        </p>
+                        {stampControls}
+                      </div>
+                    </>
+                  ) : (
+                    stampControls
+                  );
+                })()
+              )}
             </div>
 
             {/* Next Customer 2-Second Loop Button */}
-            <div className="pt-2 border-t border-zinc-800 flex items-center gap-2">
+            <div className="pt-2 border-t border-zinc-800 space-y-2.5">
               <Button
                 type="button"
                 variant="outline"
-                className="h-12 flex-1 rounded-xl border-zinc-700 bg-zinc-800/80 hover:bg-zinc-700 text-zinc-100 font-bold text-sm"
+                className="h-12 w-full rounded-xl border-zinc-700 bg-zinc-800/80 hover:bg-zinc-700 text-zinc-100 font-bold text-sm"
                 onClick={handleNextCustomer}
               >
-                <span>{ar ? "مسح العميل التالي ←" : "Scan Next Customer →"}</span>
+                <span>{ar ? "مسح العميل التالي" : "Scan Next Customer"}</span>
                 <span className="ms-2 text-[10px] text-zinc-400 font-normal hidden sm:inline">
                   (Enter / Esc)
                 </span>
               </Button>
+
+              {/* Tucked-away low-emphasis Pass Options safety menu (NO manual stamp editing) */}
+              <div className="rounded-xl border border-zinc-800/80 bg-zinc-950/60 overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setPassOptionsOpen((prev) => !prev)}
+                  className="flex min-h-[40px] w-full items-center justify-between px-3 py-2 text-xs font-medium text-zinc-400 hover:text-zinc-200"
+                >
+                  <span className="inline-flex items-center gap-1.5">
+                    <MoreHorizontal className="size-4" />
+                    <span>{ar ? "خيارات البطاقة" : "Pass Options"}</span>
+                  </span>
+                  <ChevronDown
+                    className={`size-4 transition-transform ${passOptionsOpen ? "rotate-180" : ""}`}
+                  />
+                </button>
+
+                {passOptionsOpen && (
+                  <div className="divide-y divide-zinc-800/80 border-t border-zinc-800/80">
+                    {/* Option 1: Re-open Pass QR (15-min private recovery link) */}
+                    <button
+                      type="button"
+                      disabled={optionBusy}
+                      onClick={() => void handleReopenPassQr()}
+                      className="flex w-full items-start gap-3 px-3.5 py-3 text-start transition hover:bg-zinc-900/90"
+                    >
+                      <div className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-lg bg-amber-500/15 text-amber-300">
+                        <RotateCcw className="size-4" />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="text-xs font-bold text-zinc-100">
+                          {ar ? "استعادة باركود البطاقة" : "Re-open Pass QR"}
+                        </div>
+                        <p className="mt-0.5 text-[11px] text-zinc-400">
+                          {ar
+                            ? "عرض باركود خاص صالح لـ 15 دقيقة إذا حذف العميل بطاقته من المحفظة."
+                            : "Show a 15-min private QR if the customer deleted their Wallet card."}
+                        </p>
+                      </div>
+                    </button>
+
+                    {/* Option 2: Mute Nearby Alerts */}
+                    <button
+                      type="button"
+                      disabled={optionBusy}
+                      onClick={() => void handleToggleGeoAlerts()}
+                      className="flex w-full items-start justify-between gap-3 px-3.5 py-3 text-start transition hover:bg-zinc-900/90"
+                    >
+                      <div className="flex items-start gap-3 min-w-0">
+                        <div className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-lg bg-zinc-800 text-zinc-300">
+                          <BellOff className="size-4" />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-zinc-100">
+                            {ar ? "إيقاف تنبيهات القرب" : "Mute Nearby Alerts"}
+                          </div>
+                          <p className="mt-0.5 text-[11px] text-zinc-400">
+                            {ar
+                              ? "إيقاف إشعارات الموقع الجغرافي للسكان القريبين من الفرع."
+                              : "Turn off location pop-ups for nearby residents."}
+                          </p>
+                        </div>
+                      </div>
+                      <span
+                        className={`mt-1 shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                          activePass.allowGeoAlerts === false
+                            ? "bg-amber-500/20 text-amber-300"
+                            : "bg-zinc-800 text-zinc-300"
+                        }`}
+                      >
+                        {activePass.allowGeoAlerts === false
+                          ? ar
+                            ? "موقوف"
+                            : "Muted"
+                          : ar
+                            ? "مفعّل"
+                            : "On"}
+                      </span>
+                    </button>
+
+                    {/* Option 3: Switch to Latest Offer (ONLY for legacy-version customers) */}
+                    {activePass.isLegacyOffer && (
+                      <button
+                        type="button"
+                        disabled={optionBusy}
+                        onClick={() => setShowSwitchOfferConfirm(true)}
+                        className="flex w-full items-start gap-3 px-3.5 py-3 text-start transition hover:bg-zinc-900/90"
+                      >
+                        <div className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-lg bg-emerald-500/15 text-emerald-300">
+                          <Sparkles className="size-4" />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="text-xs font-bold text-zinc-100">
+                            {ar ? "الترقية للعرض الجديد" : "Switch to Latest Offer"}
+                          </div>
+                          <p className="mt-0.5 text-[11px] text-zinc-400">
+                            {ar
+                              ? "نقل العميل للعرض الحالي الآن مع الاحتفاظ بأختامه."
+                              : "Move customer to the current deal now."}
+                          </p>
+                        </div>
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
             </div>
+
+            {/* Cashier Private Recovery QR Dialog */}
+            <Dialog
+              open={recoveryQrDialog.open}
+              onOpenChange={(open) => setRecoveryQrDialog((prev) => ({ ...prev, open }))}
+            >
+              <DialogContent
+                dir={ar ? "rtl" : "ltr"}
+                className="max-w-sm border-amber-500/40 bg-zinc-950 text-zinc-100"
+              >
+                <DialogHeader>
+                  <DialogTitle className="flex items-center gap-2 text-base font-bold text-amber-300">
+                    <RotateCcw className="size-4" />
+                    {ar ? "استعادة باركود البطاقة" : "Private Pass Recovery QR"}
+                  </DialogTitle>
+                  <DialogDescription className="text-xs text-zinc-300">
+                    {ar
+                      ? "اطلب من العميل مسح هذا الرمز بكاميرا جواله لإضافة بطاقته مجدداً."
+                      : "Have the customer scan this QR to re-add their existing Wallet card."}
+                  </DialogDescription>
+                </DialogHeader>
+
+                <div className="flex items-start gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 p-2.5 text-[11px] text-amber-200">
+                  <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-400" />
+                  <span>
+                    {ar
+                      ? `بطاقة خاصة لـ ${recoveryQrDialog.phone || recoveryQrDialog.serial} فقط. تنتهي خلال 15 دقيقة.`
+                      : `Private pass for ${recoveryQrDialog.phone || recoveryQrDialog.serial} only. Expires in 15 min.`}
+                  </span>
+                </div>
+
+                <div className="flex flex-col items-center rounded-2xl border border-zinc-800 bg-zinc-900/70 p-4">
+                  <div className="rounded-xl bg-white p-2.5">
+                    <LocalQrCode text={recoveryQrDialog.url} size={160} />
+                  </div>
+                  <p dir="ltr" className="mt-2 font-mono text-xs font-bold text-white">
+                    {recoveryQrDialog.serial}
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      void navigator.clipboard?.writeText(recoveryQrDialog.url);
+                      toast.success(ar ? "تم نسخ الرابط الخاص" : "Private link copied");
+                    }}
+                    className="h-10 border-zinc-700 bg-zinc-900 text-xs text-zinc-200"
+                  >
+                    <Copy className="size-3.5 me-1.5" />
+                    {ar ? "نسخ الرابط" : "Copy Link"}
+                  </Button>
+                  <Button
+                    type="button"
+                    onClick={() => {
+                      const msg = ar
+                        ? `رابط استعادة بطاقتك (صالح لـ 15 دقيقة):\n${recoveryQrDialog.url}`
+                        : `Your private loyalty pass recovery link (expires in 15 min):\n${recoveryQrDialog.url}`;
+                      const digits = recoveryQrDialog.phone
+                        ? recoveryQrDialog.phone.replace(/\D/g, "")
+                        : "";
+                      window.open(
+                        digits
+                          ? `https://wa.me/${digits}?text=${encodeURIComponent(msg)}`
+                          : `https://wa.me/?text=${encodeURIComponent(msg)}`,
+                        "_blank",
+                        "noopener,noreferrer",
+                      );
+                    }}
+                    className="h-10 bg-emerald-600 text-xs font-bold text-white hover:bg-emerald-500"
+                  >
+                    <MessageCircle className="size-3.5 me-1.5" />
+                    {ar ? "واتساب" : "WhatsApp"}
+                  </Button>
+                </div>
+              </DialogContent>
+            </Dialog>
+
+            {/* Switch to Latest Offer Confirmation Dialog */}
+            <Dialog open={showSwitchOfferConfirm} onOpenChange={setShowSwitchOfferConfirm}>
+              <DialogContent
+                dir={ar ? "rtl" : "ltr"}
+                className="max-w-sm border-zinc-800 bg-zinc-950 text-zinc-100"
+              >
+                <DialogHeader>
+                  <DialogTitle className="text-base font-bold text-white">
+                    {ar ? "الترقية للعرض الجديد؟" : "Switch to Latest Offer?"}
+                  </DialogTitle>
+                  <DialogDescription className="text-xs text-zinc-300">
+                    {ar
+                      ? `سيتم نقل أختام العميل الحالية (${activePass.stamps}) مباشرة إلى العرض الجديد (${activePass.stamps} / ${activePass.currentOfferTargetStamps ?? activePass.targetStamps}).`
+                      : `Customer's ${activePass.stamps} current stamps will carry over directly (${activePass.stamps} / ${activePass.currentOfferTargetStamps ?? activePass.targetStamps}).`}
+                  </DialogDescription>
+                </DialogHeader>
+                <DialogFooter className="gap-2 sm:gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setShowSwitchOfferConfirm(false)}
+                    className="border-zinc-700 bg-zinc-900 text-zinc-200"
+                  >
+                    {ar ? "إلغاء" : "Cancel"}
+                  </Button>
+                  <Button
+                    type="button"
+                    disabled={optionBusy}
+                    onClick={() => void handleSwitchToLatestOffer()}
+                    className="bg-emerald-600 font-bold text-white hover:bg-emerald-500"
+                  >
+                    {ar ? "تأكيد الترقية" : "Confirm Switch"}
+                  </Button>
+                </DialogFooter>
+              </DialogContent>
+            </Dialog>
           </div>
         ) : (
           /* NO ACTIVE PASS SHEET -> VIEW CAMERA OR MANUAL LOOKUP */
