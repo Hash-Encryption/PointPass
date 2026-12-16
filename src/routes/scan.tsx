@@ -577,6 +577,27 @@ export function CashierTerminal() {
     }
   }
 
+  function handleFriendlySessionOrServerError(
+    err: unknown,
+    fallbackEn: string,
+    fallbackAr: string,
+  ) {
+    const raw = err instanceof Error ? err.message : typeof err === "string" ? err : "";
+    const isSessionError =
+      /cashierSession|Valid cashier session|Cashier session invalid or expired/i.test(raw);
+    if (isSessionError) {
+      lockTerminal(false);
+      toast.error(
+        ar
+          ? "انتهت الجلسة. يرجى إدخال رمز الكاشير مجدداً."
+          : "Session expired. Please enter your 4-digit PIN again.",
+      );
+      return;
+    }
+    const looksLikeRawJson = raw.trim().startsWith("[") || raw.trim().startsWith("{");
+    toast.error(!raw || looksLikeRawJson ? (ar ? fallbackAr : fallbackEn) : raw);
+  }
+
   function lockTerminal(showToast = true) {
     setBusiness(null);
     setCashierSession(null);
@@ -669,11 +690,10 @@ export function CashierTerminal() {
       if (!res.ok) {
         playPOSChime("error");
         console.error("cashier_lookup_pass error:", res.error);
-        toast.error(
-          res.error ||
-            (ar
-              ? "حدث خطأ في الخادم أثناء البحث عن البطاقة"
-              : "Server error while looking up pass"),
+        handleFriendlySessionOrServerError(
+          res.error,
+          "Server error while looking up pass",
+          "حدث خطأ في الخادم أثناء البحث عن البطاقة",
         );
         return;
       }
@@ -736,12 +756,10 @@ export function CashierTerminal() {
     } catch (err) {
       playPOSChime("error");
       console.error("handlePassDetected error:", err);
-      toast.error(
-        err instanceof Error
-          ? err.message
-          : ar
-            ? "تعذر الاتصال بالخادم للتحقق من البطاقة"
-            : "Network error while looking up pass",
+      handleFriendlySessionOrServerError(
+        err,
+        "Network error while looking up pass",
+        "تعذر الاتصال بالخادم للتحقق من البطاقة",
       );
     } finally {
       setLookupLoading(false);
@@ -779,11 +797,10 @@ export function CashierTerminal() {
       if (!res.ok) {
         playPOSChime("error");
         console.error("cashier_lookup_pass error:", res.error);
-        toast.error(
-          res.error ||
-            (ar
-              ? "حدث خطأ في الخادم أثناء البحث عن البطاقة"
-              : "Server error while looking up pass"),
+        handleFriendlySessionOrServerError(
+          res.error,
+          "Server error while looking up pass",
+          "حدث خطأ في الخادم أثناء البحث عن البطاقة",
         );
         return;
       }
@@ -850,12 +867,10 @@ export function CashierTerminal() {
     } catch (err) {
       playPOSChime("error");
       console.error("handleManualSubmit error:", err);
-      toast.error(
-        err instanceof Error
-          ? err.message
-          : ar
-            ? "تعذر الاتصال بالخادم للبحث عن البطاقة"
-            : "Network error while searching for pass",
+      handleFriendlySessionOrServerError(
+        err,
+        "Network error while searching for pass",
+        "تعذر الاتصال بالخادم للبحث عن البطاقة",
       );
     } finally {
       setLookupLoading(false);
@@ -991,8 +1006,7 @@ export function CashierTerminal() {
       toast.success(confirmMsg);
     } catch (err: unknown) {
       playPOSChime("error");
-      const msg = err instanceof Error ? err.message : ar ? "خطأ في الاتصال" : "Network error";
-      toast.error(msg);
+      handleFriendlySessionOrServerError(err, "Network error", "خطأ في الاتصال");
     } finally {
       isStampingRef.current = false;
       setActionInProgress(false);

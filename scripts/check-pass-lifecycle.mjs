@@ -244,3 +244,20 @@ test("Migration 20261216010000 fixes unassigned _undo_row record crash and keeps
   assert.match(lookupFixMigrationSql, /where p\.business_id = _business\.id/i);
   assert.match(lookupFixMigrationSql, /_pp_candidate/i);
 });
+
+test("cashierSession Zod regex accepts both 48-char staff-PIN and 64-char global-PIN hex tokens across all endpoints", () => {
+  assert.match(
+    walletFunctionsSource,
+    /export const CASHIER_SESSION_RE = \/\^\[a-f0-9\]\{48,64\}\$\//,
+  );
+  assert.ok(
+    !walletFunctionsSource.includes("^[a-f0-9]{64}$"),
+    "No cashier endpoint may reject valid 48-char hex staff-PIN session tokens",
+  );
+  const re = /^[a-f0-9]{48,64}$/;
+  assert.equal(re.test("a".repeat(48)), true, "Must accept 48-char hex (gen_random_bytes(24))");
+  assert.equal(re.test("f".repeat(64)), true, "Must accept 64-char hex (gen_random_bytes(32))");
+  assert.equal(re.test(""), false, "Must reject empty string");
+  assert.equal(re.test("a".repeat(47)), false, "Must reject short token");
+  assert.equal(re.test("g".repeat(48)), false, "Must reject non-hex characters");
+});

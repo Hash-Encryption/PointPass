@@ -887,9 +887,16 @@ export const createWalletPass = createServerFn({ method: "POST" })
 
 export const claimCustomerPass = createWalletPass;
 
+// Accepts both 48-char hex tokens (cashier_unlock_by_staff_pin, 24 random bytes)
+// and 64-char hex tokens (cashier_unlock, 32 random bytes).
+export const CASHIER_SESSION_RE = /^[a-f0-9]{48,64}$/;
+const cashierSessionSchema = z
+  .string()
+  .regex(CASHIER_SESSION_RE, "Valid cashier session is required");
+
 const updatePassSchema = z.object({
   slug: z.string().min(1).max(64),
-  cashierSession: z.string().regex(/^[a-f0-9]{64}$/),
+  cashierSession: cashierSessionSchema,
   serial: z.string().min(1).max(128),
   action: z.enum(["stamp", "points", "redeem"]),
   amountSar: z.number().finite().positive().max(100000).optional(),
@@ -1174,7 +1181,7 @@ function normalizeScannedQuery(raw: string): string {
 const lookupCustomerSchema = z.object({
   slug: z.string().min(1).max(64),
   query: z.string().min(1).max(256),
-  cashierSession: z.string().regex(/^[a-f0-9]{64}$/, "Valid cashier session is required"),
+  cashierSession: cashierSessionSchema,
 });
 
 export const lookupCustomerPass = createServerFn({ method: "POST" })
@@ -2289,7 +2296,7 @@ export const publishOfferVersionUpdate = createServerFn({ method: "POST" })
 
 const undoActionSchema = z.object({
   slug: z.string().min(1).max(64),
-  cashierSession: z.string().regex(/^[a-f0-9]{64}$/),
+  cashierSession: cashierSessionSchema,
   ledgerId: z.string().uuid(),
 });
 
@@ -2414,7 +2421,7 @@ export const undoCashierAction = createServerFn({ method: "POST" })
 
 const passOptionSchema = z.object({
   slug: z.string().min(1).max(64),
-  cashierSession: z.string().regex(/^[a-f0-9]{64}$/),
+  cashierSession: cashierSessionSchema,
   serial: z.string().min(1).max(128),
   option: z.enum(["allow_geo_alerts", "switch_to_latest_offer"]),
   value: z.boolean().optional(),
@@ -2542,10 +2549,7 @@ const issueRecoverySchema = z.object({
   businessId: z.string().uuid().optional(),
   // Cashier auth
   slug: z.string().min(1).max(64).optional(),
-  cashierSession: z
-    .string()
-    .regex(/^[a-f0-9]{64}$/)
-    .optional(),
+  cashierSession: cashierSessionSchema.optional(),
   // Target customer
   passInstanceId: z.string().uuid().optional(),
   query: z.string().trim().min(1).max(128).optional(),
