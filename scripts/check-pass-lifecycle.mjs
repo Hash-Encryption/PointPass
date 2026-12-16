@@ -214,3 +214,33 @@ test("undoCashierAction triggers WalletWallet PUT sync when wallet_serial is pre
   );
   assert.match(undoSection, /walletSynced/);
 });
+
+import { normalizeCashierLookupQuery } from "../src/lib/wallet-tier.ts";
+
+const lookupFixMigrationSql = readFileSync(
+  "supabase/migrations/20261216010000_fix_cashier_lookup_pass.sql",
+  "utf8",
+);
+
+test("normalizeCashierLookupQuery handles all Saudi phone formats, PP-XXXXX, and raw 5/6-digit codes", () => {
+  assert.equal(normalizeCashierLookupQuery("0565114955").normalized, "+966565114955");
+  assert.equal(normalizeCashierLookupQuery("565114955").normalized, "+966565114955");
+  assert.equal(normalizeCashierLookupQuery("966565114955").normalized, "+966565114955");
+  assert.equal(normalizeCashierLookupQuery("+966565114955").normalized, "+966565114955");
+  assert.equal(normalizeCashierLookupQuery("PP-48291").normalized, "PP-48291");
+  assert.equal(normalizeCashierLookupQuery("pp-48291").normalized, "PP-48291");
+  assert.equal(normalizeCashierLookupQuery("48291").normalized, "PP-48291");
+  assert.equal(normalizeCashierLookupQuery("482910").normalized, "PP-482910");
+});
+
+test("Migration 20261216010000 fixes unassigned _undo_row record crash and keeps business_id tenant scoping", () => {
+  assert.ok(
+    !lookupFixMigrationSql.includes("_undo_row record"),
+    "Must NOT use unassigned PL/pgSQL record variable _undo_row",
+  );
+  assert.match(lookupFixMigrationSql, /_undo_ledger_id uuid := null/i);
+  assert.match(lookupFixMigrationSql, /_undo_event_type text := null/i);
+  assert.match(lookupFixMigrationSql, /_undo_created_at timestamptz := null/i);
+  assert.match(lookupFixMigrationSql, /where p\.business_id = _business\.id/i);
+  assert.match(lookupFixMigrationSql, /_pp_candidate/i);
+});

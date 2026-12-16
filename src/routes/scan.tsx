@@ -666,7 +666,19 @@ export function CashierTerminal() {
         return;
       }
 
-      if (!res.ok || !res.found) {
+      if (!res.ok) {
+        playPOSChime("error");
+        console.error("cashier_lookup_pass error:", res.error);
+        toast.error(
+          res.error ||
+            (ar
+              ? "حدث خطأ في الخادم أثناء البحث عن البطاقة"
+              : "Server error while looking up pass"),
+        );
+        return;
+      }
+
+      if (!res.found) {
         playPOSChime("error");
         toast.error(ar ? "لم يتم العثور على البطاقة" : "Pass not found for this business");
         return;
@@ -721,9 +733,16 @@ export function CashierTerminal() {
           ? `تم مسح البطاقة: ••••${cleanSerial.slice(-6)} (${currentStamps}/${res.targetStamps || 8})`
           : `Pass scanned: ••••${cleanSerial.slice(-6)} (${currentStamps}/${res.targetStamps || 8})`,
       );
-    } catch {
+    } catch (err) {
       playPOSChime("error");
-      toast.error(ar ? "تعذر التحقق من البطاقة" : "Could not look up pass");
+      console.error("handlePassDetected error:", err);
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : ar
+            ? "تعذر الاتصال بالخادم للتحقق من البطاقة"
+            : "Network error while looking up pass",
+      );
     } finally {
       setLookupLoading(false);
     }
@@ -757,7 +776,19 @@ export function CashierTerminal() {
         return;
       }
 
-      if (!res.ok || !res.found) {
+      if (!res.ok) {
+        playPOSChime("error");
+        console.error("cashier_lookup_pass error:", res.error);
+        toast.error(
+          res.error ||
+            (ar
+              ? "حدث خطأ في الخادم أثناء البحث عن البطاقة"
+              : "Server error while looking up pass"),
+        );
+        return;
+      }
+
+      if (!res.found) {
         playPOSChime("error");
         toast.error(ar ? "لم يتم العثور على البطاقة" : "Pass not found for this business");
         return;
@@ -816,9 +847,16 @@ export function CashierTerminal() {
           ? `تم العثور على بطاقة العميل (${currentStamps}/${res.targetStamps || 8})`
           : `Customer pass loaded (${currentStamps}/${res.targetStamps || 8})`,
       );
-    } catch {
+    } catch (err) {
       playPOSChime("error");
-      toast.error(ar ? "تعذر العثور على البطاقة" : "Could not find pass");
+      console.error("handleManualSubmit error:", err);
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : ar
+            ? "تعذر الاتصال بالخادم للبحث عن البطاقة"
+            : "Network error while searching for pass",
+      );
     } finally {
       setLookupLoading(false);
     }
@@ -1397,7 +1435,7 @@ export function CashierTerminal() {
               }}
             >
               <Camera className="size-3.5 text-emerald-400" />
-              <span>{ar ? "📷 مسح بالكاميرا" : "📷 Camera Scanner"}</span>
+              <span>{ar ? "مسح بالكاميرا" : "Camera Scanner"}</span>
             </button>
             <button
               type="button"
@@ -1412,7 +1450,7 @@ export function CashierTerminal() {
               }}
             >
               <Search className="size-3.5 text-blue-400" />
-              <span>{ar ? "⌨️ إدخال يدوي / جوال" : "⌨️ Manual / Phone"}</span>
+              <span>{ar ? "إدخال يدوي / جوال" : "Manual / Phone"}</span>
             </button>
           </div>
         </div>
@@ -2011,20 +2049,10 @@ export function CashierTerminal() {
                   <div className="relative aspect-square max-w-sm mx-auto overflow-hidden rounded-xl border border-zinc-800 bg-zinc-950 flex items-center justify-center">
                     <div id="qr-reader" className="w-full h-full overflow-hidden" />
 
-                    {/* Animated corner reticle & sweep line while scanning */}
+                    {/* Single clean scan sweep line while scanning (html5-qrcode renders its own qrbox frame) */}
                     {scanning && (
-                      <div className="pointer-events-none absolute inset-6 flex flex-col justify-between">
-                        <div className="flex justify-between">
-                          <div className="size-6 border-s-2 border-t-2 border-emerald-400 rounded-tl-sm shadow-[0_0_8px_rgba(16,185,129,0.6)]" />
-                          <div className="size-6 border-e-2 border-t-2 border-emerald-400 rounded-tr-sm shadow-[0_0_8px_rgba(16,185,129,0.6)]" />
-                        </div>
-
+                      <div className="pointer-events-none absolute inset-x-8 top-1/2 -translate-y-1/2">
                         <div className="w-full h-0.5 bg-gradient-to-r from-transparent via-emerald-400 to-transparent shadow-[0_0_12px_rgba(16,185,129,0.8)] animate-pulse" />
-
-                        <div className="flex justify-between">
-                          <div className="size-6 border-s-2 border-b-2 border-emerald-400 rounded-bl-sm shadow-[0_0_8px_rgba(16,185,129,0.6)]" />
-                          <div className="size-6 border-e-2 border-b-2 border-emerald-400 rounded-br-sm shadow-[0_0_8px_rgba(16,185,129,0.6)]" />
-                        </div>
                       </div>
                     )}
 
@@ -2071,8 +2099,8 @@ export function CashierTerminal() {
                     <p className="text-xs text-zinc-400">
                       {scanning
                         ? ar
-                          ? "وجّه رمز QR لبطاقة Apple Wallet داخل الإطار للمسح الفوري..."
-                          : "Align Apple Wallet pass QR inside frame for instant scan..."
+                          ? "وجّه رمز QR لبطاقة المحفظة داخل الإطار للمسح الفوري..."
+                          : "Align Wallet pass QR inside frame for instant scan..."
                         : ar
                           ? "اضغط لتشغيل الكاميرا والمسح التلقائي"
                           : "Tap button above to arm camera"}
@@ -2206,21 +2234,12 @@ export function CashierTerminal() {
                       ))}
                     </div>
                   ) : (
-                    <div className="p-3 rounded-xl border border-dashed border-zinc-800 text-center space-y-2">
-                      <p className="text-xs text-zinc-500">
+                    <div className="p-3 rounded-xl border border-dashed border-zinc-800 text-center">
+                      <p className="text-xs text-zinc-400">
                         {ar
-                          ? "لا توجد بطاقات سابقة. يمكنك تجربة رقم جوال تجريبي:"
-                          : "No recent passes yet. Try entering a customer phone:"}
+                          ? "لا توجد بطاقات ممسوحة بعد. ابحث برقم جوال العميل أو كود البطاقة أعلاه."
+                          : "No recent passes yet. Search by customer phone number or pass code above."}
                       </p>
-                      <button
-                        type="button"
-                        className="text-xs font-mono text-emerald-400 hover:underline bg-emerald-500/10 px-2.5 py-1 rounded-md border border-emerald-500/20"
-                        onClick={() => {
-                          setManualInput("+966501234567");
-                        }}
-                      >
-                        +966501234567
-                      </button>
                     </div>
                   )}
                 </div>
