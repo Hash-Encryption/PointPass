@@ -126,17 +126,34 @@ export function CashiersPinModal({
       toast.error(ar ? "رمز PIN يجب أن يكون 4 أرقام" : "PIN must be 4 digits");
       return;
     }
-    const targetBranch = selectedBranchId || branches[0]?.id;
+    setSaving(true);
+    let targetBranch = selectedBranchId || branches[0]?.id;
     if (!targetBranch) {
-      toast.error(
-        ar
-          ? "لا يوجد فرع نشط. أضف فرعاً من تبويب الفروع والفريق أولاً."
-          : "No active location found. Add a location first.",
+      const { data: createdBranchId, error: branchErr } = await supabase.rpc(
+        "operations_upsert_branch",
+        {
+          _business_id: businessId,
+          _branch_id: null,
+          _code: "main",
+          _name_ar: "الفرع الرئيسي",
+          _name_en: "Main Branch",
+          _address_ar: null,
+          _address_en: null,
+          _status: "active",
+        },
       );
-      return;
+      if (branchErr || !createdBranchId) {
+        setSaving(false);
+        toast.error(
+          branchErr?.message ||
+            (ar ? "تعذر إنشاء الفرع الرئيسي تلقائياً" : "Could not auto-create default branch"),
+        );
+        return;
+      }
+      targetBranch = String(createdBranchId);
+      setSelectedBranchId(targetBranch);
     }
 
-    setSaving(true);
     const { error } = await supabase.rpc("operations_save_team_member", {
       _business_id: businessId,
       _staff_id: null,

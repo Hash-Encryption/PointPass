@@ -46,16 +46,44 @@ export const bootstrapOwnerBusinessFn = createServerFn({ method: "POST" })
     }
 
     const row = Array.isArray(rpcData) ? rpcData[0] : rpcData;
+    const biz = row as {
+      business_id: string;
+      slug: string;
+      name_ar: string;
+      name_en: string;
+      effective_plan: string;
+      onboarding_step: string;
+    };
+
+    // Ensure a default active branch exists for the newly created business (idempotent)
+    if (biz?.business_id) {
+      try {
+        const { data: existingBranches } = await serverClient
+          .from("branches")
+          .select("id")
+          .eq("business_id", biz.business_id)
+          .eq("status", "active")
+          .limit(1);
+        if (!existingBranches || existingBranches.length === 0) {
+          await serverClient.rpc("operations_upsert_branch", {
+            _business_id: biz.business_id,
+            _branch_id: null,
+            _code: "main",
+            _name_ar: "الفرع الرئيسي",
+            _name_en: "Main Branch",
+            _address_ar: null,
+            _address_en: null,
+            _status: "active",
+          });
+        }
+      } catch {
+        // Non-blocking: CashiersPinModal also auto-provisions if needed
+      }
+    }
+
     return {
       ok: true as const,
-      business: row as {
-        business_id: string;
-        slug: string;
-        name_ar: string;
-        name_en: string;
-        effective_plan: string;
-        onboarding_step: string;
-      },
+      business: biz,
     };
   });
 
