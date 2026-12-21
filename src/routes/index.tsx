@@ -726,6 +726,11 @@ function Index() {
           dir={ar ? "rtl" : "ltr"}
         >
           <div className="flex items-center gap-2.5">
+            <img
+              src="/logo-mark.png"
+              alt="PointPass"
+              className="size-6 shrink-0 rounded-md object-cover ring-1 ring-white/10"
+            />
             <span className="font-bold text-zinc-200 text-sm">
               PointPass<span className="text-emerald-400">.</span>
             </span>

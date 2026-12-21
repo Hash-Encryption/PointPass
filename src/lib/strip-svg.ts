@@ -1,4 +1,10 @@
-import { iconToEmoji, type StripStyle, type WalletColorPreset } from "./wallet-tier.ts";
+import {
+  finalIconToEmoji,
+  iconToEmoji,
+  normalizeFinalStampIcon,
+  type FinalStampIconKey,
+  type StripStyle,
+} from "./wallet-tier.ts";
 
 export interface StripGeneratorOptions {
   targetStamps: number;
@@ -6,6 +12,7 @@ export interface StripGeneratorOptions {
   brandColor?: string | null | undefined;
   accentColor?: string | null | undefined;
   stampIcon?: string | null | undefined;
+  finalStampIcon?: FinalStampIconKey | string | null | undefined;
   stripStyle?: StripStyle | string | null | undefined;
 }
 
@@ -51,6 +58,12 @@ export function resolveStampIcon(
   if (combined.includes("🛍") || combined.includes("retail") || combined.includes("#431407")) {
     return "retail";
   }
+  if (combined.includes("🔥") || combined.includes("flame")) {
+    return "flame";
+  }
+  if (combined.includes("❤") || combined.includes("heart")) {
+    return "heart";
+  }
   if (combined.includes("🎁") || combined.includes("gift")) {
     return "gift";
   }
@@ -79,6 +92,8 @@ export function generateStampStripSvg(options: StripGeneratorOptions): string {
   const currentStamps = Math.max(0, options.stamps || 0);
   const iconKey = resolveStampIcon(options.stampIcon, null, options.brandColor);
   const iconEmoji = iconToEmoji(iconKey);
+  const finalEmoji = finalIconToEmoji(normalizeFinalStampIcon(options.finalStampIcon));
+  const finalRingStroke = "#F59E0B";
 
   // Compute slot positions
   const slots: Slot[] = [];
@@ -150,21 +165,22 @@ export function generateStampStripSvg(options: StripGeneratorOptions): string {
     .map((slot) => {
       const isStamped = slot.index < currentStamps;
       const isFinal = slot.index === target - 1;
-      const displayEmoji = isFinal ? "🎁" : iconEmoji;
+      const displayEmoji = isFinal ? (finalEmoji ?? iconEmoji) : iconEmoji;
       const fontSize = Math.round(slot.radius * 0.95);
+      const finalRing = isFinal ? ` stroke="${finalRingStroke}" stroke-width="3.5"` : "";
 
       if (style === "pizzatown") {
         if (isStamped) {
           return `
             <g>
-              <circle cx="${slot.cx}" cy="${slot.cy}" r="${slot.radius}" fill="#FFFFFF" />
+              <circle cx="${slot.cx}" cy="${slot.cy}" r="${slot.radius}" fill="#FFFFFF"${finalRing} />
               <text x="${slot.cx}" y="${slot.cy + 2}" font-size="${fontSize}" text-anchor="middle" dominant-baseline="central">${displayEmoji}</text>
             </g>`;
         }
         return `
           <g>
-            <circle cx="${slot.cx}" cy="${slot.cy}" r="${slot.radius}" fill="rgba(17,17,19,0.94)" stroke="rgba(255,255,255,0.16)" stroke-width="1.5" />
-            <text x="${slot.cx}" y="${slot.cy + 2}" font-size="${fontSize}" text-anchor="middle" dominant-baseline="central" opacity="${isFinal ? "0.45" : "0.32"}">${displayEmoji}</text>
+            <circle cx="${slot.cx}" cy="${slot.cy}" r="${slot.radius}" fill="rgba(17,17,19,0.94)" stroke="${isFinal ? finalRingStroke : "rgba(255,255,255,0.16)"}" stroke-width="${isFinal ? "3" : "1.5"}" />
+            <text x="${slot.cx}" y="${slot.cy + 2}" font-size="${fontSize}" text-anchor="middle" dominant-baseline="central" opacity="${isFinal ? "0.55" : "0.32"}">${displayEmoji}</text>
           </g>`;
       }
 
@@ -172,14 +188,14 @@ export function generateStampStripSvg(options: StripGeneratorOptions): string {
         if (isStamped) {
           return `
             <g>
-              <circle cx="${slot.cx}" cy="${slot.cy}" r="${slot.radius}" fill="${accent}" />
+              <circle cx="${slot.cx}" cy="${slot.cy}" r="${slot.radius}" fill="${accent}"${finalRing} />
               <text x="${slot.cx}" y="${slot.cy + 2}" font-size="${fontSize}" text-anchor="middle" dominant-baseline="central">${displayEmoji}</text>
             </g>`;
         }
         return `
           <g>
-            <circle cx="${slot.cx}" cy="${slot.cy}" r="${slot.radius}" fill="#F3F4F6" stroke="#E5E7EB" stroke-width="1.5" />
-            <text x="${slot.cx}" y="${slot.cy + 2}" font-size="${fontSize}" text-anchor="middle" dominant-baseline="central" opacity="0.32">${displayEmoji}</text>
+            <circle cx="${slot.cx}" cy="${slot.cy}" r="${slot.radius}" fill="#F3F4F6" stroke="${isFinal ? finalRingStroke : "#E5E7EB"}" stroke-width="${isFinal ? "3" : "1.5"}" />
+            <text x="${slot.cx}" y="${slot.cy + 2}" font-size="${fontSize}" text-anchor="middle" dominant-baseline="central" opacity="${isFinal ? "0.5" : "0.32"}">${displayEmoji}</text>
           </g>`;
       }
 
@@ -187,7 +203,7 @@ export function generateStampStripSvg(options: StripGeneratorOptions): string {
       if (isStamped) {
         return `
           <g>
-            <circle cx="${slot.cx}" cy="${slot.cy}" r="${slot.radius}" fill="${accent}" stroke="rgba(255,255,255,0.3)" stroke-width="1.5" />
+            <circle cx="${slot.cx}" cy="${slot.cy}" r="${slot.radius}" fill="${accent}" stroke="${isFinal ? finalRingStroke : "rgba(255,255,255,0.3)"}" stroke-width="${isFinal ? "3.5" : "1.5"}" />
             <text x="${slot.cx}" y="${slot.cy + 2}" font-size="${fontSize}" text-anchor="middle" dominant-baseline="central">${displayEmoji}</text>
           </g>`;
       }
@@ -195,8 +211,8 @@ export function generateStampStripSvg(options: StripGeneratorOptions): string {
       if (isFinal) {
         return `
           <g>
-            <circle cx="${slot.cx}" cy="${slot.cy}" r="${slot.radius}" fill="rgba(255,255,255,0.05)" stroke="rgba(255,255,255,0.22)" stroke-width="2.5" />
-            <text x="${slot.cx}" y="${slot.cy + 2}" font-size="${fontSize}" text-anchor="middle" dominant-baseline="central" opacity="0.45">🎁</text>
+            <circle cx="${slot.cx}" cy="${slot.cy}" r="${slot.radius}" fill="rgba(255,255,255,0.05)" stroke="${finalRingStroke}" stroke-width="3" />
+            <text x="${slot.cx}" y="${slot.cy + 2}" font-size="${fontSize}" text-anchor="middle" dominant-baseline="central" opacity="0.55">${displayEmoji}</text>
           </g>`;
       }
 

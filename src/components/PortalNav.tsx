@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { CreditCard, Globe, Sparkles } from "lucide-react";
+import { Globe, Sparkles } from "lucide-react";
 import { useLocale } from "@/lib/i18n";
 
 export interface PortalNavProps {
@@ -28,9 +28,11 @@ export function PortalNav({ title, subtitle, isLanding = false }: PortalNavProps
             to="/"
             className="group flex items-center gap-2.5 transition-transform hover:opacity-95"
           >
-            <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-gradient-to-tr from-emerald-600 via-emerald-500 to-emerald-400 text-zinc-950 shadow-[0_0_18px_rgba(16,185,129,0.35)] ring-1 ring-emerald-300/40 transition-shadow group-hover:shadow-[0_0_25px_rgba(16,185,129,0.5)]">
-              <CreditCard className="size-4.5 stroke-[2.5]" />
-            </div>
+            <img
+              src="/logo-mark.png"
+              alt="PointPass"
+              className="size-9 shrink-0 rounded-xl object-cover ring-1 ring-white/15 shadow-sm transition-opacity group-hover:opacity-95"
+            />
             <div className="flex flex-col">
               <div className="flex items-center gap-1.5">
                 <span className="font-extrabold tracking-tight text-white text-base sm:text-lg">

@@ -13,7 +13,14 @@ import { CustomersPanel } from "@/components/dashboard/CustomersPanel";
 import { JoinQrPanel } from "@/components/dashboard/JoinQrPanel";
 import { PlanBillingPanel } from "@/components/dashboard/PlanBillingPanel";
 import { CashiersPinModal, RecoverCustomerPassModal } from "@/components/dashboard/OwnerModals";
+import { MobileCardStudio } from "@/components/dashboard/MobileCardStudio";
 import { PassPreview, type PassDesign } from "@/components/PassPreview";
+import {
+  BILINGUAL_REWARD_PRESETS,
+  EmojiIcon,
+  FINAL_STAMP_ICON_ITEMS,
+  STAMP_ICON_ITEMS,
+} from "@/lib/emoji-assets";
 import {
   Dialog,
   DialogContent,
@@ -37,6 +44,7 @@ import {
   STAMP_ICONS,
   STRIP_STYLES,
   WALLET_COLOR_PRESETS,
+  type FinalStampIconKey,
   type StripStyle,
   type WalletColorPreset,
   type WalletTierMode,
@@ -140,6 +148,7 @@ function MerchantDashboard() {
   const [colorPreset, setColorPreset] = useState<WalletColorPreset>("dark");
   const [stripStyle, setStripStyle] = useState<StripStyle>("pizzatown");
   const [stampIcon, setStampIcon] = useState<string>("⭐");
+  const [finalStampIcon, setFinalStampIcon] = useState<FinalStampIconKey | null>(null);
   const [activeTemplateId, setActiveTemplateId] = useState<string>("blank");
   const [showQrModal, setShowQrModal] = useState(false);
   const [qrModalCanvas, setQrModalCanvas] = useState<HTMLCanvasElement | null>(null);
@@ -318,6 +327,7 @@ function MerchantDashboard() {
     });
 
     setStampIcon(resolved.stampEmoji);
+    setFinalStampIcon(resolved.finalStampIcon);
     setStripStyle(resolved.stripStyle);
     setColorPreset(resolved.colorPreset);
     setActiveTemplateId(meta.baseId || "blank");
@@ -527,7 +537,7 @@ function MerchantDashboard() {
   async function resolveDesignAssets() {
     if (!business) return null;
     let logoUrl = design.logoUrl;
-    if (logoFile && isPro) {
+    if (logoFile) {
       const extension = logoFile.name.split(".").pop()?.toLowerCase() || "png";
       const path = `${business.id}/logo-${Date.now()}.${extension}`;
       const { error: uploadError } = await supabase.storage
@@ -549,6 +559,7 @@ function MerchantDashboard() {
     const metaString = serializePassTemplateMeta({
       baseId: activeTemplateId,
       stampIcon,
+      finalStampIcon,
       stripStyle: effectiveTierMode === "pro" ? stripStyle : "pizzatown",
       colorPreset: syncedPreset,
       tierMode: effectiveTierMode,
@@ -855,8 +866,47 @@ function MerchantDashboard() {
     return <Navigate to="/onboarding" replace />;
   }
 
+  const hasUnsavedChanges = useMemo(() => {
+    if (!business) return false;
+    const resolved = resolveRestaurantBranding({
+      brandColor: business.brand_color,
+      accentColor: business.accent_color,
+      templateId: business.template_id,
+      offerEn: business.offer_en,
+      offerAr: business.offer_ar,
+      nameEn: business.name_en,
+      nameAr: business.name_ar,
+    });
+    return (
+      isRuleEdit ||
+      Boolean(logoFile) ||
+      design.logoUrl !== business.logo_url ||
+      design.businessName.trim() !== business.name_ar.trim() ||
+      design.businessNameEn.trim() !== business.name_en.trim() ||
+      stampIcon !== resolved.stampEmoji ||
+      finalStampIcon !== resolved.finalStampIcon ||
+      colorPreset !== resolved.colorPreset ||
+      stripStyle !== resolved.stripStyle ||
+      effectiveTierMode !== resolved.tierMode ||
+      (effectiveTierMode === "pro" && design.background !== resolved.brandHex)
+    );
+  }, [
+    business,
+    isRuleEdit,
+    logoFile,
+    design.logoUrl,
+    design.businessName,
+    design.businessNameEn,
+    design.background,
+    stampIcon,
+    finalStampIcon,
+    colorPreset,
+    stripStyle,
+    effectiveTierMode,
+  ]);
+
   return (
-    <div className="min-h-screen">
+    <div className="min-h-[100dvh]" dir={ar ? "rtl" : "ltr"}>
       {showResetPassword && (
         <div className="fixed inset-0 z-50 grid place-items-center bg-background/80 backdrop-blur-xs px-4">
           <form
@@ -937,12 +987,12 @@ function MerchantDashboard() {
                   {resolveBilingualText(business.name_en, business.name_ar, locale, business.slug)}
                 </h1>
                 {effectiveTierMode === "pro" ? (
-                  <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-500/10 text-amber-400 border border-amber-500/20">
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] sm:text-[11px] font-semibold bg-amber-500/10 text-amber-400 border border-amber-500/20 shrink-0">
                     <Zap className="size-3" />
                     Pro
                   </span>
                 ) : (
-                  <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] sm:text-[11px] font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 shrink-0">
                     <ShieldCheck className="size-3" />
                     Free
                   </span>
@@ -1040,54 +1090,23 @@ function MerchantDashboard() {
               <span>{ar ? "EN" : "العربية"}</span>
             </Button>
 
-            {/* Sign Out */}
+            {/* Sign Out (Desktop header; on mobile lives cleanly in Settings tab) */}
             <Button
               size="sm"
               variant="ghost"
               onClick={() => supabase.auth.signOut()}
-              className="h-9 px-2 text-xs text-zinc-300 hover:text-red-400 hover:bg-red-500/10"
+              className="hidden md:inline-flex h-9 px-2 text-xs text-zinc-300 hover:text-red-400 hover:bg-red-500/10"
               title={ar ? "تسجيل الخروج" : "Sign out"}
             >
               <LogOut className="size-4" />
             </Button>
           </div>
         </div>
-
-        {/* Mobile Sticky 3-Action Bar (< md, tap targets >= 44px) */}
-        <div className="md:hidden border-t border-zinc-800/80 bg-zinc-950/95 px-2.5 py-2">
-          <div className="grid grid-cols-3 gap-1.5">
-            <a
-              href="/scan"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-2 text-xs font-bold text-white active:scale-[0.98]"
-            >
-              <Smartphone className="size-3.5 shrink-0" />
-              <span className="truncate">{ar ? "الكاشير" : "Scanner"}</span>
-            </a>
-            <button
-              type="button"
-              onClick={() => setShowQrModal(true)}
-              className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-900 px-2 text-xs font-semibold text-zinc-100 active:scale-[0.98]"
-            >
-              <QrCode className="size-3.5 shrink-0 text-emerald-400" />
-              <span className="truncate">{ar ? "QR الطاولة" : "Counter QR"}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowCashiersModal(true)}
-              className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-900 px-2 text-xs font-semibold text-zinc-100 active:scale-[0.98]"
-            >
-              <KeyRound className="size-3.5 shrink-0 text-zinc-300" />
-              <span className="truncate">{ar ? "الكاشيرات" : "Cashiers"}</span>
-            </button>
-          </div>
-        </div>
       </header>
 
-      <main className="mx-auto max-w-7xl px-4 sm:px-8 py-6">
-        <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
-          <div className="flex items-center justify-between gap-2 overflow-x-auto pb-1 border-b border-zinc-800">
+      <main className="mx-auto max-w-7xl px-4 sm:px-8 py-4 md:py-6 pb-24 md:pb-8">
+        <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4 md:space-y-6">
+          <div className="hidden md:flex items-center justify-between gap-2 overflow-x-auto pb-1 border-b border-zinc-800">
             <TabsList className="bg-zinc-900/80 border border-zinc-800/80 p-1 rounded-xl h-auto flex flex-nowrap shrink-0">
               <TabsTrigger
                 value="overview"
@@ -1165,11 +1184,13 @@ function MerchantDashboard() {
                 business={business}
                 ar={ar}
                 onNavigateTab={(tab) => setActiveTab(tab)}
+                onOpenQrModal={() => setShowQrModal(true)}
                 design={design}
                 tierMode={effectiveTierMode}
                 colorPreset={colorPreset}
                 stripStyle={stripStyle}
                 stampIcon={stampIcon}
+                finalStampIcon={finalStampIcon}
               />
             ) : (
               <ManagerOverview
@@ -1211,10 +1232,47 @@ function MerchantDashboard() {
           {/* Pass designer */}
           {isOwnerUser ? (
             <>
-              <TabsContent
-                value="designer"
-                className="mt-4 grid gap-6 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]"
-              >
+              <TabsContent value="designer" className="mt-2 md:mt-4">
+                <MobileCardStudio
+                  ar={ar}
+                  uiLocale={locale}
+                  design={design}
+                  stampIcon={stampIcon}
+                  finalStampIcon={finalStampIcon}
+                  colorPreset={colorPreset}
+                  stripStyle={stripStyle}
+                  tierMode={effectiveTierMode}
+                  isPro={isPro}
+                  activeTemplateId={activeTemplateId}
+                  isRuleEdit={isRuleEdit}
+                  hasUnsavedChanges={hasUnsavedChanges}
+                  saving={saving}
+                  onUpdateDesign={(patch) => setDesign((prev) => ({ ...prev, ...patch }))}
+                  onStampIconChange={(emoji) => setStampIcon(emoji)}
+                  onFinalStampIconChange={(key) => setFinalStampIcon(key)}
+                  onColorPresetChange={(preset) => {
+                    setColorPreset(preset);
+                    setActiveTemplateId("custom");
+                  }}
+                  onStripStyleChange={(style) => setStripStyle(style)}
+                  onTierModeChange={(mode) => {
+                    if (mode === "pro" && !isPro) return;
+                    if (mode === "free") {
+                      setColorPreset(nearestFreeColorPreset(design.background));
+                    }
+                    setTierMode(mode);
+                    setStoredWalletTier(mode);
+                  }}
+                  onApplyTemplate={applyTemplate}
+                  onLogoSelect={onLogo}
+                  onLogoClear={() => {
+                    setLogoFile(null);
+                    setDesign((prev) => ({ ...prev, logoUrl: null }));
+                  }}
+                  onSaveAndPublish={() => void saveDesign()}
+                />
+
+                <div className="hidden md:grid gap-6 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
                 <div className="panel space-y-6 p-6">
                   {/* Top Bar: Studio Header & Active Mode Badge */}
                   <div className="flex items-center justify-between gap-3 pb-3 border-b border-border">
@@ -1321,7 +1379,7 @@ function MerchantDashboard() {
                             }`}
                           >
                             <span className="grid size-8 place-items-center rounded-lg bg-muted text-sm shrink-0">
-                              {tpl.pillIcon}
+                              <EmojiIcon icon={tpl.pillIcon} size={18} />
                             </span>
                             <div className="min-w-0 flex-1">
                               <div className="text-xs font-bold text-foreground truncate">
@@ -1518,18 +1576,91 @@ function MerchantDashboard() {
                             {ar ? "رمز الختم" : "Stamp Icon"}
                           </Label>
                           <div className="flex flex-wrap gap-2 py-0.5">
-                            {STAMP_ICONS.map((ic) => (
+                            {STAMP_ICON_ITEMS.map((item) => {
+                              const selected = stampIcon === item.emoji || stampIcon === item.key;
+                              return (
+                                <button
+                                  type="button"
+                                  key={item.key}
+                                  onClick={() => setStampIcon(item.emoji)}
+                                  title={ar ? item.labelAr : item.labelEn}
+                                  aria-label={ar ? item.labelAr : item.labelEn}
+                                  className={`size-9 rounded-xl transition-all flex items-center justify-center shrink-0 cursor-pointer ${
+                                    selected
+                                      ? "bg-background border-2 border-primary shadow-xs scale-105"
+                                      : "bg-background border border-border text-foreground hover:border-border/80"
+                                  }`}
+                                >
+                                  <EmojiIcon icon={item.key} size={22} />
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        {/* Final Stamp Selector (Full Width Row) */}
+                        <div className="space-y-1.5 sm:col-span-2 pt-2 border-t border-border/70">
+                          <Label className="text-xs font-semibold">
+                            {ar ? "الختم الأخير (المكافأة)" : "Final Stamp"}
+                          </Label>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setFinalStampIcon(null)}
+                              className={`inline-flex h-9 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-all cursor-pointer ${
+                                finalStampIcon === null
+                                  ? "border-amber-500 bg-amber-500/15 text-amber-200 ring-1 ring-amber-500/40"
+                                  : "bg-background border-border text-muted-foreground hover:text-foreground"
+                              }`}
+                            >
+                              <span className="inline-flex items-center justify-center rounded-full p-0.5 ring-2 ring-amber-400/80">
+                                <EmojiIcon icon={stampIcon} size={16} />
+                              </span>
+                              <span>{ar ? "نفس الختم" : "Same as stamp"}</span>
+                            </button>
+                            {FINAL_STAMP_ICON_ITEMS.map((item) => {
+                              const selected = finalStampIcon === item.key;
+                              return (
+                                <button
+                                  type="button"
+                                  key={item.key}
+                                  onClick={() => setFinalStampIcon(item.key)}
+                                  title={ar ? item.labelAr : item.labelEn}
+                                  aria-label={ar ? item.labelAr : item.labelEn}
+                                  className={`size-9 rounded-xl border flex items-center justify-center transition-all cursor-pointer ${
+                                    selected
+                                      ? "border-amber-500 bg-amber-500/15 ring-1 ring-amber-500/40 scale-105"
+                                      : "bg-background border-border hover:border-border/80"
+                                  }`}
+                                >
+                                  <EmojiIcon icon={item.key} size={20} />
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        {/* Quick Bilingual Reward Presets */}
+                        <div className="space-y-1.5 sm:col-span-2 pt-2 border-t border-border/70">
+                          <Label className="text-xs font-semibold">
+                            {ar ? "مقترحات سريعة للمكافأة (EN + AR)" : "Quick Reward Presets (EN + AR)"}
+                          </Label>
+                          <div className="flex flex-wrap gap-1.5">
+                            {BILINGUAL_REWARD_PRESETS.map((preset) => (
                               <button
+                                key={preset.id}
                                 type="button"
-                                key={ic}
-                                onClick={() => setStampIcon(ic)}
-                                className={`size-9 rounded-xl text-base transition-all flex items-center justify-center shrink-0 ${
-                                  stampIcon === ic
-                                    ? "bg-background border-2 border-primary shadow-xs scale-105"
-                                    : "bg-background border border-border text-foreground hover:border-border/80"
-                                }`}
+                                onClick={() =>
+                                  setDesign((d) => ({
+                                    ...d,
+                                    headlineEn: preset.en,
+                                    headline: preset.ar,
+                                  }))
+                                }
+                                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-background px-2.5 text-[11px] font-medium text-foreground hover:bg-muted cursor-pointer"
                               >
-                                {ic}
+                                <EmojiIcon icon={preset.iconKey} size={14} />
+                                <span>{ar ? preset.ar : preset.en}</span>
                               </button>
                             ))}
                           </div>
@@ -1867,6 +1998,7 @@ function MerchantDashboard() {
                           ? WALLET_COLOR_PRESETS[colorPreset].accent
                           : design.accent,
                       stampIcon,
+                      finalStampIcon,
                       stripStyle,
                       tierMode: effectiveTierMode,
                       colorPreset,
@@ -1874,6 +2006,7 @@ function MerchantDashboard() {
                     }}
                     locale={locale}
                   />
+                </div>
                 </div>
               </TabsContent>
 
@@ -2112,6 +2245,159 @@ function MerchantDashboard() {
               <PlanBillingPanel businessId={business.id} ar={ar} />
             </TabsContent>
           ) : null}
+
+          {/* Mobile Cashier Hub Tab */}
+          <TabsContent value="cashier_mobile" className="mt-2 space-y-3 md:hidden">
+            <div className="rounded-2xl border border-zinc-800 bg-zinc-900/80 p-4 space-y-3">
+              <div>
+                <h2 className="text-base font-bold text-white">
+                  {ar ? "مركز الكاشير" : "Cashier Hub"}
+                </h2>
+                <p className="text-xs text-zinc-400 mt-0.5">
+                  {ar
+                    ? "افتح شاشة المسح أو أدر رموز الموظفين أو ابحث عن بطاقة عميل."
+                    : "Launch the scanner, manage staff PINs, or look up a customer pass."}
+                </p>
+              </div>
+              <a
+                href="/scan"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl bg-emerald-600 px-4 text-sm font-bold text-white shadow-sm active:scale-[0.98]"
+              >
+                <Smartphone className="size-4.5" />
+                <span>{ar ? "تشغيل شاشة الكاشير" : "Launch Cashier Scanner"}</span>
+              </a>
+              <div className="grid grid-cols-2 gap-2.5">
+                {isOwnerUser && (
+                  <button
+                    type="button"
+                    onClick={() => setShowCashiersModal(true)}
+                    className="flex min-h-[48px] items-center justify-center gap-2 rounded-xl border border-zinc-700 bg-zinc-950 px-3 text-xs font-semibold text-zinc-100 cursor-pointer active:scale-[0.98]"
+                  >
+                    <KeyRound className="size-4 text-emerald-400 shrink-0" />
+                    <span className="truncate">{ar ? "رموز الموظفين" : "Staff PINs"}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setShowQrModal(true)}
+                  className="flex min-h-[48px] items-center justify-center gap-2 rounded-xl border border-zinc-700 bg-zinc-950 px-3 text-xs font-semibold text-zinc-100 cursor-pointer active:scale-[0.98]"
+                >
+                  <QrCode className="size-4 text-emerald-400 shrink-0" />
+                  <span className="truncate">{ar ? "باركود الطاولة" : "Counter QR"}</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => setActiveTab("customers")}
+                className="flex min-h-[52px] items-center justify-center gap-2 rounded-2xl border border-zinc-800 bg-zinc-900/70 px-3 text-xs font-semibold text-zinc-100 cursor-pointer active:scale-[0.98]"
+              >
+                <Users className="size-4 text-purple-400 shrink-0" />
+                <span>{ar ? "سجل العملاء" : "Customer Lookup"}</span>
+              </button>
+              {isOwnerUser && (
+                <button
+                  type="button"
+                  onClick={() => setRecoverModal({ open: true })}
+                  className="flex min-h-[52px] items-center justify-center gap-2 rounded-2xl border border-amber-500/35 bg-amber-500/10 px-3 text-xs font-semibold text-amber-200 cursor-pointer active:scale-[0.98]"
+                >
+                  <RotateCcw className="size-4 shrink-0" />
+                  <span>{ar ? "استعادة بطاقة" : "Recover Pass"}</span>
+                </button>
+              )}
+            </div>
+          </TabsContent>
+
+          {/* Mobile Settings Tab */}
+          <TabsContent value="settings_mobile" className="mt-2 space-y-4 md:hidden">
+            <div className="rounded-2xl border border-zinc-800 bg-zinc-900/80 p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-sm font-bold text-white truncate">
+                    {resolveBilingualText(business.name_en, business.name_ar, locale, business.slug)}
+                  </p>
+                  <p className="text-xs text-zinc-400 truncate" dir="ltr">
+                    {user.email}
+                  </p>
+                </div>
+                <span className="shrink-0 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-300">
+                  {effectiveTierMode === "pro" ? "Pro" : ar ? "مجاني" : "Free"}
+                </span>
+              </div>
+
+              {/* Prominent Language & RTL Switcher */}
+              <div className="pt-2 border-t border-zinc-800 space-y-2">
+                <p className="text-xs font-semibold text-zinc-300">
+                  {ar ? "لغة الواجهة" : "App Language"}
+                </p>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (ar) toggle();
+                    }}
+                    className={`min-h-[44px] rounded-xl border text-xs font-bold cursor-pointer ${
+                      !ar
+                        ? "border-emerald-500 bg-emerald-500/15 text-emerald-300"
+                        : "border-zinc-800 bg-zinc-950 text-zinc-400"
+                    }`}
+                  >
+                    English (LTR)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!ar) toggle();
+                    }}
+                    className={`min-h-[44px] rounded-xl border text-xs font-bold cursor-pointer ${
+                      ar
+                        ? "border-emerald-500 bg-emerald-500/15 text-emerald-300"
+                        : "border-zinc-800 bg-zinc-950 text-zinc-400"
+                    }`}
+                  >
+                    العربية (RTL)
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 pt-2 border-t border-zinc-800">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("operations")}
+                  className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-950 px-3 text-xs font-semibold text-zinc-200 cursor-pointer"
+                >
+                  <Building2 className="size-3.5 text-teal-400" />
+                  <span>{ar ? "الفروع والفريق" : "Locations"}</span>
+                </button>
+                {isOwnerUser && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab("push")}
+                    className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-950 px-3 text-xs font-semibold text-zinc-200 cursor-pointer"
+                  >
+                    <Sparkles className="size-3.5 text-amber-400" />
+                    <span>{ar ? "الحملات" : "Campaigns"}</span>
+                  </button>
+                )}
+              </div>
+
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => supabase.auth.signOut()}
+                className="h-11 w-full rounded-xl border-rose-500/30 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20"
+              >
+                <LogOut className="size-4 me-2" />
+                {ar ? "تسجيل الخروج" : "Sign Out"}
+              </Button>
+            </div>
+
+            {isOwnerUser && <PlanBillingPanel businessId={business.id} ar={ar} />}
+          </TabsContent>
         </Tabs>
 
         {/* Campaign Delete/Reset Confirmation Modal */}
@@ -2326,6 +2612,60 @@ function MerchantDashboard() {
           </DialogContent>
         </Dialog>
       </main>
+
+      {/* Mobile Fixed 4-Tab Bottom Navigation Bar (< md, thumb-zone >= 44px targets) */}
+      <nav
+        aria-label={ar ? "التنقل الرئيسي" : "Main navigation"}
+        className="md:hidden fixed inset-x-0 bottom-0 z-40 border-t border-zinc-800/90 bg-zinc-950/95 backdrop-blur-xl pb-[env(safe-area-inset-bottom)]"
+      >
+        <div className="grid grid-cols-4 h-[60px] px-1">
+          {[
+            {
+              key: "overview",
+              label: ar ? "الرئيسية" : "Home",
+              icon: LayoutDashboard,
+              active: activeTab === "overview",
+            },
+            {
+              key: isOwnerUser ? "designer" : "customers",
+              label: isOwnerUser ? (ar ? "البطاقة" : "Card") : ar ? "العملاء" : "Customers",
+              icon: isOwnerUser ? CreditCard : Users,
+              active: isOwnerUser ? activeTab === "designer" : activeTab === "customers",
+            },
+            {
+              key: "cashier_mobile",
+              label: ar ? "الكاشير" : "Cashier",
+              icon: Smartphone,
+              active: activeTab === "cashier_mobile" || activeTab === "customers",
+            },
+            {
+              key: "settings_mobile",
+              label: ar ? "الإعدادات" : "Settings",
+              icon: Globe,
+              active:
+                activeTab === "settings_mobile" ||
+                activeTab === "billing" ||
+                activeTab === "operations" ||
+                activeTab === "push",
+            },
+          ].map((tab) => {
+            const Icon = tab.icon;
+            return (
+              <button
+                key={tab.key}
+                type="button"
+                onClick={() => setActiveTab(tab.key)}
+                className={`flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-xl px-1 text-[10px] font-semibold transition-colors cursor-pointer ${
+                  tab.active ? "text-emerald-400" : "text-zinc-400 hover:text-zinc-200"
+                }`}
+              >
+                <Icon className={`size-5 ${tab.active ? "stroke-[2.4]" : "stroke-[1.9]"}`} />
+                <span className="truncate max-w-full">{tab.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
     </div>
   );
 }

@@ -10,11 +10,14 @@ import {
   refreshCustomerPassStatus,
 } from "@/lib/wallet.functions";
 import {
+  finalIconToEmoji,
   resolveRestaurantBranding,
+  type FinalStampIconKey,
   type StripStyle,
   type WalletColorPreset,
   type WalletTierMode,
 } from "@/lib/wallet-tier";
+import { EmojiIcon } from "@/lib/emoji-assets";
 import { generateStampStripSvg } from "@/lib/strip-svg";
 import { LocalQrCode } from "@/components/LocalQrCode";
 import { Button } from "@/components/ui/button";
@@ -70,6 +73,7 @@ type PublicBusiness = {
     baseId: string;
     stampIcon: string;
     stampEmoji: string;
+    finalStampIcon?: FinalStampIconKey | null | undefined;
     stripStyle: StripStyle;
     colorPreset: WalletColorPreset;
     tierMode: WalletTierMode;
@@ -232,6 +236,8 @@ function ClaimPage() {
 
   const brandHex = branding.brandHex;
   const stampEmoji = branding.stampEmoji;
+  const finalStampIcon = branding.finalStampIcon;
+  const finalStampEmoji = finalIconToEmoji(finalStampIcon);
   const targetStamps = business?.stamps_required || 8;
   const storeName = resolveBilingualText(
     business?.name_en || business?.name,
@@ -256,12 +262,21 @@ function ClaimPage() {
         brandColor: brandHex,
         accentColor: branding.accentHex,
         stampIcon: branding.stampIcon,
+        finalStampIcon: branding.finalStampIcon,
         stripStyle: branding.stripStyle,
       });
     } catch {
       return "";
     }
-  }, [activePass, business, brandHex, branding.accentHex, branding.stampIcon, branding.stripStyle]);
+  }, [
+    activePass,
+    business,
+    brandHex,
+    branding.accentHex,
+    branding.stampIcon,
+    branding.finalStampIcon,
+    branding.stripStyle,
+  ]);
 
   // Claim or resume customer pass (supports both phone-backed and instant skip)
   const handleClaim = useCallback(
@@ -574,12 +589,20 @@ function ClaimPage() {
               >
                 {/* Card Top Row */}
                 <div className="flex items-center justify-between gap-3 pb-3 border-b border-white/15">
-                  <div className="flex items-center gap-2.5">
-                    <span className="grid size-9 place-items-center rounded-xl bg-black/30 border border-white/20 text-lg shadow-inner">
-                      {stampEmoji}
-                    </span>
-                    <span className="text-base font-extrabold text-white tracking-wide">
-                      {stampEmoji} {storeName}
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    {business.logo_url ? (
+                      <img
+                        src={business.logo_url}
+                        alt={storeName}
+                        className="size-9 shrink-0 rounded-xl object-cover border border-white/20"
+                      />
+                    ) : (
+                      <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-black/30 border border-white/20 shadow-inner">
+                        <EmojiIcon icon={stampEmoji} size={22} />
+                      </span>
+                    )}
+                    <span className="truncate text-base font-extrabold text-white tracking-wide">
+                      {storeName}
                     </span>
                   </div>
 
@@ -619,9 +642,9 @@ function ClaimPage() {
                           return (
                             <div
                               key={index}
-                              className="relative flex aspect-square flex-col items-center justify-center rounded-2xl border-2 border-white bg-white/30 text-2xl shadow-[0_0_20px_rgba(255,255,255,0.4)] animate-pulse"
+                              className="relative flex aspect-square flex-col items-center justify-center rounded-2xl border-2 border-white bg-white/30 shadow-[0_0_20px_rgba(255,255,255,0.4)] animate-pulse"
                             >
-                              <span>{stampEmoji}</span>
+                              <EmojiIcon icon={stampEmoji} size={26} />
                               <span className="text-[8px] font-black text-white bg-black/50 px-1.5 py-0.2 rounded-full uppercase tracking-tighter mt-0.5">
                                 {ar ? "مجاناً" : "1st FREE"}
                               </span>
@@ -633,10 +656,14 @@ function ClaimPage() {
                           return (
                             <div
                               key={index}
-                              className="flex aspect-square flex-col items-center justify-center rounded-2xl border border-amber-300/60 bg-black/40 text-xl text-amber-200 shadow-inner"
+                              className="flex aspect-square flex-col items-center justify-center rounded-2xl border-2 border-amber-300/70 bg-black/40 shadow-inner"
                             >
-                              <span>🎁</span>
-                              <span className="text-[8px] font-bold text-amber-200">
+                              <EmojiIcon
+                                icon={finalStampEmoji ?? stampEmoji}
+                                size={22}
+                                className={finalStampEmoji ? "opacity-90" : "opacity-60"}
+                              />
+                              <span className="text-[8px] font-bold text-amber-200 mt-0.5">
                                 {targetStamps}
                               </span>
                             </div>
@@ -909,14 +936,21 @@ function ClaimPage() {
                         return (
                           <div
                             key={i}
-                            className="flex aspect-square flex-col items-center justify-center rounded-2xl border text-lg transition-all text-white shadow-md"
+                            className={`flex aspect-square flex-col items-center justify-center rounded-2xl border transition-all text-white shadow-md ${
+                              isLast ? "ring-2 ring-amber-300/80" : ""
+                            }`}
                             style={{
                               backgroundColor: brandHex,
                               borderColor: brandHex,
                             }}
                           >
-                            <span>{stampEmoji}</span>
-                            <span className="text-[9px] font-bold text-white/90">{i + 1}</span>
+                            <EmojiIcon
+                              icon={isLast && finalStampEmoji ? finalStampEmoji : stampEmoji}
+                              size={22}
+                            />
+                            <span className="text-[9px] font-bold text-white/90 mt-0.5">
+                              {i + 1}
+                            </span>
                           </div>
                         );
                       }
@@ -925,10 +959,14 @@ function ClaimPage() {
                         return (
                           <div
                             key={i}
-                            className="flex aspect-square flex-col items-center justify-center rounded-2xl border border-amber-500/40 bg-amber-500/10 text-lg text-amber-300"
+                            className="flex aspect-square flex-col items-center justify-center rounded-2xl border-2 border-amber-500/60 bg-amber-500/10"
                           >
-                            <span>🎁</span>
-                            <span className="text-[9px] font-bold text-amber-400">
+                            <EmojiIcon
+                              icon={finalStampEmoji ?? stampEmoji}
+                              size={22}
+                              className={finalStampEmoji ? "opacity-90" : "opacity-55"}
+                            />
+                            <span className="text-[9px] font-bold text-amber-400 mt-0.5">
                               {activePass.stampsRequired}
                             </span>
                           </div>

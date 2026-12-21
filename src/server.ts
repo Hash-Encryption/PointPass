@@ -56,6 +56,7 @@ export default {
         const brandColor = params.get("brand") || undefined;
         const accentColor = params.get("accent") || undefined;
         const stampIcon = params.get("icon") || undefined;
+        const finalStampIcon = params.get("final") || undefined;
         const stripStyle =
           (params.get("style") as "pizzatown" | "nails_white" | "linear_dark") || undefined;
 
@@ -65,6 +66,7 @@ export default {
           brandColor,
           accentColor,
           stampIcon,
+          finalStampIcon,
           stripStyle,
         });
 

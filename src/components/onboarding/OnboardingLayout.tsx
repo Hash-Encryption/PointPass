@@ -1,15 +1,24 @@
 import { ReactNode } from "react";
 import { useLocale } from "@/lib/i18n";
-import { Globe, LogOut, CheckCircle2, Store, Palette, Gift, Rocket } from "lucide-react";
+import { Globe, LogOut, CheckCircle2, LayoutGrid, Store, Stamp, Rocket } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 
-export type OnboardingStepKey = "business" | "loyalty" | "reward" | "launch" | "plan" | "location";
+export type OnboardingStepKey =
+  | "industry"
+  | "identity"
+  | "stamps"
+  | "launch"
+  | "business"
+  | "loyalty"
+  | "reward"
+  | "plan"
+  | "location";
 
 interface OnboardingLayoutProps {
   currentStep: OnboardingStepKey;
   children: ReactNode;
-  title?: string;
-  subtitle?: string;
+  title?: string | undefined;
+  subtitle?: string | undefined;
 }
 
 export function OnboardingLayout({
@@ -21,109 +30,94 @@ export function OnboardingLayout({
   const { locale, toggle } = useLocale();
   const ar = locale === "ar";
 
-  // Strictly 4 curated steps for modern wizard
   const steps: Array<{
-    key: "business" | "loyalty" | "reward" | "launch";
+    key: "industry" | "identity" | "stamps" | "launch";
     num: number;
     label: string;
     icon: typeof Store;
   }> = [
-    {
-      key: "business",
-      num: 1,
-      label: ar ? "المتجر" : "Store Identity",
-      icon: Store,
-    },
-    {
-      key: "loyalty",
-      num: 2,
-      label: ar ? "تصميم البطاقة" : "Card Studio",
-      icon: Palette,
-    },
-    {
-      key: "reward",
-      num: 3,
-      label: ar ? "المكافأة" : "Reward Rules",
-      icon: Gift,
-    },
-    {
-      key: "launch",
-      num: 4,
-      label: ar ? "الإطلاق" : "Launch & QR",
-      icon: Rocket,
-    },
+    { key: "industry", num: 1, label: ar ? "النشاط" : "Industry", icon: LayoutGrid },
+    { key: "identity", num: 2, label: ar ? "الهوية" : "Identity", icon: Store },
+    { key: "stamps", num: 3, label: ar ? "الأختام والمكافأة" : "Stamps & Reward", icon: Stamp },
+    { key: "launch", num: 4, label: ar ? "الإطلاق" : "Go Live", icon: Rocket },
   ];
 
-  // Map internal steps to the 4 visual steps
   const normalizedKey =
-    currentStep === "plan" ? "loyalty" : currentStep === "location" ? "launch" : currentStep;
+    currentStep === "business"
+      ? "identity"
+      : currentStep === "loyalty" || currentStep === "reward" || currentStep === "plan"
+        ? "stamps"
+        : currentStep === "location"
+          ? "launch"
+          : currentStep;
 
-  const currentIdx = steps.findIndex((s) => s.key === normalizedKey);
+  const currentIdx = Math.max(
+    0,
+    steps.findIndex((s) => s.key === normalizedKey),
+  );
+  const progressPercent = ((currentIdx + 1) / steps.length) * 100;
 
   return (
     <div
-      className="min-h-screen bg-[#09090b] text-zinc-100 flex flex-col justify-between selection:bg-emerald-500/30 selection:text-emerald-300"
+      className="min-h-[100dvh] bg-[#09090b] text-zinc-100 flex flex-col selection:bg-emerald-500/30 selection:text-emerald-300"
       dir={ar ? "rtl" : "ltr"}
     >
-      {/* Top Header */}
-      <header className="border-b border-zinc-800/80 bg-zinc-950/85 backdrop-blur-md sticky top-0 z-30 px-4 py-3">
-        <div className="mx-auto max-w-5xl flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <div className="size-9 rounded-xl bg-zinc-900 border border-zinc-800 flex items-center justify-center text-emerald-400 shadow-xs">
-              <Store className="size-4.5" />
-            </div>
-            <div>
+      {/* Slim Mobile-First Top Header */}
+      <header className="sticky top-0 z-30 border-b border-zinc-800/80 bg-zinc-950/95 backdrop-blur-md px-3 sm:px-6">
+        <div className="mx-auto max-w-4xl flex h-[54px] items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <img
+              src="/logo-mark.png"
+              alt="PointPass"
+              className="size-8 shrink-0 rounded-xl object-cover ring-1 ring-white/15 shadow-xs"
+            />
+            <div className="min-w-0">
               <span className="font-extrabold text-sm sm:text-base leading-none text-white tracking-tight block">
                 PointPass<span className="text-emerald-400">.</span>
               </span>
-              <span className="text-[11px] text-zinc-500 hidden sm:inline font-mono">
-                {ar ? "معالج الإعداد السريع" : "Quick Setup Wizard"}
+              <span className="text-[10px] text-zinc-400 font-medium">
+                {ar ? `الخطوة ${currentIdx + 1} من 4` : `Step ${currentIdx + 1} of 4`}
               </span>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5">
             <button
               type="button"
               onClick={toggle}
-              className="inline-flex items-center gap-1.5 rounded-full border border-zinc-800 bg-zinc-900/80 px-3 py-1.5 text-xs text-zinc-400 hover:text-white hover:border-zinc-700 transition-colors"
+              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-zinc-800 bg-zinc-900 px-3 text-xs font-semibold text-zinc-200 hover:text-white hover:border-zinc-700 transition-colors cursor-pointer"
             >
-              <Globe className="size-3.5 text-zinc-500" />
-              <span>{ar ? "English" : "العربية"}</span>
+              <Globe className="size-3.5 text-emerald-400" />
+              <span>{ar ? "EN" : "عربي"}</span>
             </button>
 
             <button
               type="button"
               onClick={() => supabase.auth.signOut()}
-              className="inline-flex items-center gap-1.5 rounded-full border border-zinc-800 bg-zinc-900/80 px-3 py-1.5 text-xs text-zinc-400 hover:text-rose-400 hover:border-rose-950/50 transition-colors"
+              aria-label={ar ? "تسجيل الخروج" : "Sign out"}
+              className="inline-flex min-h-[38px] min-w-[38px] items-center justify-center rounded-full border border-zinc-800 bg-zinc-900 px-2.5 text-xs text-zinc-400 hover:text-rose-400 transition-colors cursor-pointer"
             >
               <LogOut className="size-3.5" />
-              <span className="hidden sm:inline">{ar ? "خروج" : "Sign out"}</span>
+              <span className="hidden sm:inline ms-1.5">{ar ? "خروج" : "Sign out"}</span>
             </button>
           </div>
         </div>
-      </header>
 
-      {/* Stepper Progress Bar */}
-      <div className="bg-zinc-900/40 border-b border-zinc-800/70 py-3.5 px-4 backdrop-blur-xs">
-        <div className="mx-auto max-w-3xl">
-          <div className="flex items-center justify-between gap-1 sm:gap-2">
+        {/* Clean Progress Bar */}
+        <div className="mx-auto max-w-4xl pb-2.5">
+          <div className="hidden sm:flex items-center justify-between gap-2 mb-2">
             {steps.map((step, idx) => {
               const isPast = idx < currentIdx;
               const isCurrent = idx === currentIdx;
               const Icon = step.icon;
-
               return (
-                <div
-                  key={step.key}
-                  className="flex items-center gap-1.5 sm:gap-2 flex-1 last:flex-none"
-                >
+                <div key={step.key} className="flex items-center gap-2 flex-1 last:flex-none">
                   <div
-                    className={`flex items-center gap-1.5 sm:gap-2 text-xs font-semibold px-2.5 sm:px-3 py-1.5 rounded-xl border transition-all ${
+                    className={`flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-lg border transition-all ${
                       isCurrent
-                        ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-400 shadow-[0_0_15px_rgba(16,185,129,0.15)] ring-1 ring-emerald-500/30"
+                        ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-300"
                         : isPast
-                          ? "bg-zinc-900/90 border-emerald-500/30 text-emerald-400/90"
+                          ? "bg-zinc-900 border-emerald-500/30 text-emerald-400/90"
                           : "bg-zinc-900/40 border-zinc-800 text-zinc-500"
                     }`}
                   >
@@ -132,13 +126,11 @@ export function OnboardingLayout({
                     ) : (
                       <Icon className="size-3.5 shrink-0" />
                     )}
-                    <span className="hidden sm:inline font-medium">{step.label}</span>
-                    <span className="sm:hidden font-mono text-[10px]">{step.num}</span>
+                    <span className="whitespace-nowrap">{step.label}</span>
                   </div>
-
                   {idx < steps.length - 1 && (
                     <div
-                      className={`h-0.5 flex-1 rounded-full transition-colors ${
+                      className={`h-0.5 flex-1 rounded-full ${
                         isPast ? "bg-emerald-500/40" : "bg-zinc-800"
                       }`}
                     />
@@ -147,36 +139,29 @@ export function OnboardingLayout({
               );
             })}
           </div>
-        </div>
-      </div>
-
-      {/* Main Content Area */}
-      <main className="flex-1 py-8 px-4 flex flex-col justify-center">
-        <div className="mx-auto w-full max-w-3xl">
-          {title && (
-            <div className="text-center mb-6 space-y-1.5">
-              <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-white">
-                {title}
-              </h1>
-              {subtitle && (
-                <p className="text-xs sm:text-sm text-zinc-400 max-w-lg mx-auto">{subtitle}</p>
-              )}
-            </div>
-          )}
-
-          <div className="bg-zinc-900/90 border border-zinc-800 shadow-2xl rounded-3xl p-5 sm:p-8 backdrop-blur-md">
-            {children}
+          <div className="sm:hidden h-1.5 w-full overflow-hidden rounded-full bg-zinc-800">
+            <div
+              className="h-full rounded-full bg-emerald-500 transition-all duration-300"
+              style={{ width: `${progressPercent}%` }}
+            />
           </div>
         </div>
-      </main>
+      </header>
 
-      {/* Footer */}
-      <footer className="py-4 text-center text-[11px] text-zinc-500 border-t border-zinc-850">
-        <div className="mx-auto max-w-5xl px-4 flex flex-col sm:flex-row items-center justify-between gap-2">
-          <span>PointPass — Digital Wallet Loyalty Platform</span>
-          <span>Apple Wallet & Google Wallet Ready</span>
-        </div>
-      </footer>
+      {/* Main Content Area */}
+      <main className="flex-1 w-full mx-auto max-w-4xl px-3 sm:px-6 py-3 sm:py-6 flex flex-col">
+        {title && (
+          <div className="text-center mb-4 space-y-1">
+            <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-white">
+              {title}
+            </h1>
+            {subtitle && (
+              <p className="text-xs sm:text-sm text-zinc-400 max-w-lg mx-auto">{subtitle}</p>
+            )}
+          </div>
+        )}
+        {children}
+      </main>
     </div>
   );
 }

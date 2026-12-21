@@ -73,6 +73,7 @@ function getPublicStripUrl(
   stampIcon?: string | null,
   stripStyle?: string | null,
   designVersion?: number | null,
+  finalStampIcon?: string | null,
 ): string | undefined {
   try {
     const host = getRequestHeader("x-forwarded-host") ?? getRequestHeader("host");
@@ -90,6 +91,7 @@ function getPublicStripUrl(
     if (accentColor) params.set("accent", accentColor);
     if (stampIcon) params.set("icon", stampIcon);
     if (stripStyle) params.set("style", stripStyle);
+    if (finalStampIcon) params.set("final", finalStampIcon);
     return `${origin}/api/strip/${encodeURIComponent(slug)}.png?${params.toString()}`;
   } catch {
     return undefined;
@@ -340,6 +342,7 @@ export const getPublicBusinessBySlug = createServerFn({ method: "GET" })
           baseId: rawTemplateId || "blank",
           stampIcon: branding.stampIcon,
           stampEmoji: branding.stampEmoji,
+          finalStampIcon: branding.finalStampIcon,
           stripStyle: branding.stripStyle,
           colorPreset: branding.colorPreset,
           tierMode: branding.tierMode,
@@ -685,6 +688,7 @@ export const createWalletPass = createServerFn({ method: "POST" })
           icon,
           branding.stripStyle,
           biz?.design_version ?? 1,
+          branding.finalStampIcon,
         );
         if (!stripUrl) {
           stripDataUri = generateStampStripDataUri({
@@ -693,6 +697,7 @@ export const createWalletPass = createServerFn({ method: "POST" })
             brandColor: branding.brandHex,
             accentColor: branding.accentHex,
             stampIcon: icon,
+            finalStampIcon: branding.finalStampIcon,
             stripStyle: branding.stripStyle,
           });
         }
@@ -726,6 +731,7 @@ export const createWalletPass = createServerFn({ method: "POST" })
       stripDataUri,
       logoUrl: biz?.logo_url,
       stampIcon: icon,
+      finalStampIcon: branding.finalStampIcon,
       colorPreset: branding.colorPreset,
       stripStyle: branding.stripStyle,
       tierMode: branding.tierMode,
@@ -799,6 +805,7 @@ export const createWalletPass = createServerFn({ method: "POST" })
           baseId: rawTemplateId || "blank",
           stampIcon: branding.stampIcon,
           stampEmoji: branding.stampEmoji,
+          finalStampIcon: branding.finalStampIcon,
           stripStyle: branding.stripStyle,
           colorPreset: branding.colorPreset,
           tierMode: branding.tierMode,
@@ -865,6 +872,7 @@ export const createWalletPass = createServerFn({ method: "POST" })
         baseId: rawTemplateId || "blank",
         stampIcon: branding.stampIcon,
         stampEmoji: branding.stampEmoji,
+        finalStampIcon: branding.finalStampIcon,
         stripStyle: branding.stripStyle,
         colorPreset: branding.colorPreset,
         tierMode: branding.tierMode,
@@ -1066,6 +1074,7 @@ export const updateWalletPass = createServerFn({ method: "POST" })
           icon,
           branding.stripStyle,
           biz?.design_version ?? 1,
+          branding.finalStampIcon,
         );
         if (!stripUrl) {
           stripDataUri = generateStampStripDataUri({
@@ -1074,6 +1083,7 @@ export const updateWalletPass = createServerFn({ method: "POST" })
             brandColor: branding.brandHex,
             accentColor: branding.accentHex,
             stampIcon: icon,
+            finalStampIcon: branding.finalStampIcon,
             stripStyle: branding.stripStyle,
           });
         }
@@ -1119,6 +1129,7 @@ export const updateWalletPass = createServerFn({ method: "POST" })
       stripDataUri,
       logoUrl: biz?.logo_url,
       stampIcon: icon,
+      finalStampIcon: branding.finalStampIcon,
       colorPreset: branding.colorPreset,
       stripStyle: branding.stripStyle,
       tierMode: branding.tierMode,
@@ -1487,6 +1498,8 @@ export const sendWalletPush = createServerFn({ method: "POST" })
               branding.accentHex,
               icon,
               branding.stripStyle,
+              null,
+              branding.finalStampIcon,
             );
             if (!stripUrl) {
               stripDataUri = generateStampStripDataUri({
@@ -1495,6 +1508,7 @@ export const sendWalletPush = createServerFn({ method: "POST" })
                 brandColor: branding.brandHex,
                 accentColor: branding.accentHex,
                 stampIcon: icon,
+                finalStampIcon: branding.finalStampIcon,
                 stripStyle: branding.stripStyle,
               });
             }
@@ -1519,6 +1533,7 @@ export const sendWalletPush = createServerFn({ method: "POST" })
           stripDataUri,
           logoUrl: business.logo_url,
           stampIcon: icon,
+          finalStampIcon: branding.finalStampIcon,
           colorPreset: branding.colorPreset,
           stripStyle: branding.stripStyle,
           tierMode: branding.tierMode,
@@ -1579,6 +1594,15 @@ const saveOnboardingProgressSchema = z.object({
   templateId: z.string().max(250).optional(),
   baseTemplateId: z.string().max(80).optional(),
   stampIcon: z.string().max(32).optional(),
+  finalStampIcon: z
+    .enum(["sparkles", "crown", "trophy", "party", "check", "gift"])
+    .nullable()
+    .optional(),
+  logoUrl: z.string().max(500).nullable().optional(),
+  cashierPin: z
+    .string()
+    .regex(/^\d{4}$/)
+    .optional(),
   stripStyle: z.enum(["pizzatown", "nails_white", "linear_dark"]).optional(),
   colorPreset: z.enum(["dark", "blue", "green", "red", "purple", "orange"]).optional(),
   tierMode: z.enum(["free", "pro"]).optional(),
@@ -1763,10 +1787,15 @@ export const saveOnboardingProgressServerFn = createServerFn({ method: "POST" })
           : data.accentColor;
 
     const resolvedTemplateId =
-      data.stampIcon || data.stripStyle || data.colorPreset || data.tierMode
+      data.stampIcon ||
+      data.finalStampIcon !== undefined ||
+      data.stripStyle ||
+      data.colorPreset ||
+      data.tierMode
         ? serializePassTemplateMeta({
             baseId: data.baseTemplateId ?? "blank",
             stampIcon: data.stampIcon,
+            finalStampIcon: data.finalStampIcon,
             stripStyle: effectiveTierMode === "pro" ? data.stripStyle : "pizzatown",
             colorPreset: syncedPreset,
             tierMode: effectiveTierMode,
@@ -1777,6 +1806,8 @@ export const saveOnboardingProgressServerFn = createServerFn({ method: "POST" })
     const businessUpdates: Record<string, unknown> = {};
     if (data.nameEn !== undefined) businessUpdates["name_en"] = data.nameEn.trim();
     if (data.nameAr !== undefined) businessUpdates["name_ar"] = data.nameAr.trim();
+    if (data.logoUrl !== undefined) businessUpdates["logo_url"] = data.logoUrl;
+    if (data.cashierPin !== undefined) businessUpdates["cashier_pin"] = data.cashierPin;
     if (data.programType !== undefined) businessUpdates["program_type"] = "stamp";
     if (effectiveBrandColor !== undefined) businessUpdates["brand_color"] = effectiveBrandColor;
     if (effectiveAccentColor !== undefined) businessUpdates["accent_color"] = effectiveAccentColor;
@@ -2027,6 +2058,7 @@ async function pushSilentPassUpdatesForBusiness(params: {
           branding.stampIcon,
           branding.stripStyle,
           designVersion,
+          branding.finalStampIcon,
         );
         if (!stripUrl) {
           try {
@@ -2036,6 +2068,7 @@ async function pushSilentPassUpdatesForBusiness(params: {
               brandColor: branding.brandHex,
               accentColor: branding.accentHex,
               stampIcon: branding.stampIcon,
+              finalStampIcon: branding.finalStampIcon,
               stripStyle: branding.stripStyle,
             });
           } catch {
@@ -2066,6 +2099,7 @@ async function pushSilentPassUpdatesForBusiness(params: {
         stripDataUri,
         logoUrl: business.logo_url,
         stampIcon: branding.stampIcon,
+        finalStampIcon: branding.finalStampIcon,
         colorPreset: branding.colorPreset,
         stripStyle: branding.stripStyle,
         tierMode: branding.tierMode,
@@ -2361,6 +2395,7 @@ export const undoCashierAction = createServerFn({ method: "POST" })
                 branding.stampIcon,
                 branding.stripStyle,
                 biz.design_version ?? 1,
+                branding.finalStampIcon,
               )
             : undefined;
         const passState: WalletPassState = {
@@ -2385,6 +2420,7 @@ export const undoCashierAction = createServerFn({ method: "POST" })
           stripUrl,
           logoUrl: biz.logo_url,
           stampIcon: branding.stampIcon,
+          finalStampIcon: branding.finalStampIcon,
           colorPreset: branding.colorPreset,
           stripStyle: branding.stripStyle,
           tierMode: branding.tierMode,
@@ -2488,6 +2524,7 @@ export const updateCashierPassOption = createServerFn({ method: "POST" })
                 branding.stampIcon,
                 branding.stripStyle,
                 biz.design_version ?? 1,
+                branding.finalStampIcon,
               )
             : undefined;
         const passState: WalletPassState = {
@@ -2511,6 +2548,7 @@ export const updateCashierPassOption = createServerFn({ method: "POST" })
           stripUrl,
           logoUrl: biz.logo_url,
           stampIcon: branding.stampIcon,
+          finalStampIcon: branding.finalStampIcon,
           colorPreset: branding.colorPreset,
           stripStyle: branding.stripStyle,
           tierMode: branding.tierMode,

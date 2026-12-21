@@ -8,6 +8,7 @@ export interface StripGeneratorOptions {
   brandColor?: string | null | undefined;
   accentColor?: string | null | undefined;
   stampIcon?: string | null | undefined;
+  finalStampIcon?: string | null | undefined;
   stripStyle?: StripStyle | string | null | undefined;
 }
 
@@ -457,6 +458,138 @@ const ICON_PATTERNS: Record<string, string[]> = {
     "....................",
     "....................",
   ],
+  flame: [
+    ".........##.........",
+    "........###.........",
+    ".......####.........",
+    "......#####..#......",
+    ".....######.##......",
+    "....###########.....",
+    "...############.....",
+    "...#############....",
+    "..######..######....",
+    "..#####....#####....",
+    "..#####....#####....",
+    "...#####..#####.....",
+    "...############.....",
+    "....##########......",
+    ".....########.......",
+    ".......####.........",
+    "....................",
+    "....................",
+    "....................",
+    "....................",
+  ],
+  heart: [
+    "....................",
+    "....................",
+    "...####......####...",
+    "..######....######..",
+    ".########..########.",
+    ".##################.",
+    ".##################.",
+    ".##################.",
+    "..################..",
+    "...##############...",
+    "....############....",
+    ".....##########.....",
+    "......########......",
+    ".......######.......",
+    "........####........",
+    ".........##.........",
+    "....................",
+    "....................",
+    "....................",
+    "....................",
+  ],
+  sparkles: [
+    ".........##.........",
+    ".........##.........",
+    "........####........",
+    "........####........",
+    ".......######.......",
+    "....############....",
+    ".......######.......",
+    "........####...#....",
+    "........####..###...",
+    ".........##....#....",
+    ".........##.........",
+    "....#...............",
+    "...###..............",
+    "....#...............",
+    "....................",
+    "....................",
+    "....................",
+    "....................",
+    "....................",
+    "....................",
+  ],
+  crown: [
+    "....................",
+    "....................",
+    "..##.....##.....##..",
+    "..###...####...###..",
+    "..###...####...###..",
+    "..####.######.####..",
+    "..################..",
+    "..################..",
+    "..################..",
+    "..################..",
+    "...##############...",
+    "...##############...",
+    "...##############...",
+    "....................",
+    "...##############...",
+    "....................",
+    "....................",
+    "....................",
+    "....................",
+    "....................",
+  ],
+  trophy: [
+    "....................",
+    "....############....",
+    ".##################.",
+    ".##.############.##.",
+    ".##.############.##.",
+    "..##.##########.##..",
+    "...#.##########.#...",
+    ".....##########.....",
+    "......########......",
+    ".......######.......",
+    "........####........",
+    ".........##.........",
+    ".........##.........",
+    ".......######.......",
+    ".....##########.....",
+    ".....##########.....",
+    "....................",
+    "....................",
+    "....................",
+    "....................",
+  ],
+  party: [
+    "..............#..#..",
+    ".............##.....",
+    "............#...##..",
+    ".....#......#.......",
+    "....###........#....",
+    "...#####....##......",
+    "...######..#..##....",
+    "..########..........",
+    "..#########.........",
+    ".##########.........",
+    ".#########..........",
+    ".#######............",
+    "######..............",
+    "####................",
+    "##..................",
+    "....................",
+    "....................",
+    "....................",
+    "....................",
+    "....................",
+  ],
 };
 
 // 5x7 Number Font
@@ -570,6 +703,12 @@ export function resolveStampIcon(
   if (combined.includes("🛍") || combined.includes("retail") || combined.includes("#431407")) {
     return "retail";
   }
+  if (combined.includes("🔥") || combined.includes("flame")) {
+    return "flame";
+  }
+  if (combined.includes("❤") || combined.includes("heart")) {
+    return "heart";
+  }
   if (combined.includes("🎁") || combined.includes("gift")) {
     return "gift";
   }
@@ -646,7 +785,12 @@ export function generateStampStripPng(options: StripGeneratorOptions): Buffer {
   const currentStamps = Math.max(0, options.stamps || 0);
   const iconKey = resolveStampIcon(options.stampIcon, null, options.brandColor);
   const iconPattern = ICON_PATTERNS[iconKey] || ICON_PATTERNS["star"]!;
-  const giftPattern = ICON_PATTERNS["gift"]!;
+  const rawFinal = (options.finalStampIcon || "").trim().toLowerCase();
+  const finalPattern =
+    rawFinal && rawFinal !== "same" && ICON_PATTERNS[rawFinal]
+      ? ICON_PATTERNS[rawFinal]!
+      : null;
+  const goldRingRgba: RGBA = { r: 245, g: 158, b: 11, a: 235 };
 
   // 3. Compute slot coordinates
   interface Slot {
@@ -712,7 +856,7 @@ export function generateStampStripPng(options: StripGeneratorOptions): Buffer {
   for (const slot of slots) {
     const isStamped = slot.index < currentStamps;
     const isFinalRewardSlot = slot.index === target - 1;
-    const pat = isFinalRewardSlot ? giftPattern : iconPattern;
+    const pat = isFinalRewardSlot ? (finalPattern ?? iconPattern) : iconPattern;
     const iconScale = Math.round((slot.radius * 2 * 0.44) / 20) || 2;
 
     if (style === "pizzatown") {
@@ -720,7 +864,15 @@ export function generateStampStripPng(options: StripGeneratorOptions): Buffer {
       // Earned: Crisp white circle with saturated icon inside.
       // Remaining: Deep dark circle with muted icon visible in every slot.
       if (isStamped) {
-        drawCircle(png, slot.cx, slot.cy, slot.radius, { r: 255, g: 255, b: 255, a: 255 }, null, 0);
+        drawCircle(
+          png,
+          slot.cx,
+          slot.cy,
+          slot.radius,
+          { r: 255, g: 255, b: 255, a: 255 },
+          isFinalRewardSlot ? goldRingRgba : null,
+          isFinalRewardSlot ? 3.5 : 0,
+        );
         drawBitmap(png, pat, slot.cx, slot.cy, iconScale, accentRgba);
       } else {
         drawCircle(
@@ -729,8 +881,8 @@ export function generateStampStripPng(options: StripGeneratorOptions): Buffer {
           slot.cy,
           slot.radius,
           { r: 17, g: 17, b: 19, a: 240 },
-          { r: 255, g: 255, b: 255, a: 40 },
-          1.5,
+          isFinalRewardSlot ? goldRingRgba : { r: 255, g: 255, b: 255, a: 40 },
+          isFinalRewardSlot ? 3 : 1.5,
         );
         drawBitmap(
           png,
@@ -738,7 +890,7 @@ export function generateStampStripPng(options: StripGeneratorOptions): Buffer {
           slot.cx,
           slot.cy,
           iconScale,
-          isFinalRewardSlot ? { r: 255, g: 255, b: 255, a: 95 } : { r: 255, g: 255, b: 255, a: 70 },
+          isFinalRewardSlot ? { r: 255, g: 255, b: 255, a: 120 } : { r: 255, g: 255, b: 255, a: 70 },
         );
       }
     } else if (style === "nails_white") {
@@ -746,7 +898,15 @@ export function generateStampStripPng(options: StripGeneratorOptions): Buffer {
       // Earned: Filled with vibrant accent color, white icon inside.
       // Remaining: Light grey badge with bold charcoal icon inside.
       if (isStamped) {
-        drawCircle(png, slot.cx, slot.cy, slot.radius, accentRgba, null, 0);
+        drawCircle(
+          png,
+          slot.cx,
+          slot.cy,
+          slot.radius,
+          accentRgba,
+          isFinalRewardSlot ? goldRingRgba : null,
+          isFinalRewardSlot ? 3.5 : 0,
+        );
         drawBitmap(png, pat, slot.cx, slot.cy, iconScale, { r: 255, g: 255, b: 255, a: 255 });
       } else {
         drawCircle(
@@ -755,8 +915,8 @@ export function generateStampStripPng(options: StripGeneratorOptions): Buffer {
           slot.cy,
           slot.radius,
           { r: 243, g: 244, b: 246, a: 255 },
-          { r: 229, g: 231, b: 235, a: 255 },
-          1.5,
+          isFinalRewardSlot ? goldRingRgba : { r: 229, g: 231, b: 235, a: 255 },
+          isFinalRewardSlot ? 3 : 1.5,
         );
         drawBitmap(png, pat, slot.cx, slot.cy, iconScale, { r: 24, g: 24, b: 27, a: 200 });
       }
@@ -771,8 +931,8 @@ export function generateStampStripPng(options: StripGeneratorOptions): Buffer {
           slot.cy,
           slot.radius,
           accentRgba,
-          { r: 255, g: 255, b: 255, a: 80 },
-          1.5,
+          isFinalRewardSlot ? goldRingRgba : { r: 255, g: 255, b: 255, a: 80 },
+          isFinalRewardSlot ? 3.5 : 1.5,
         );
         drawBitmap(png, pat, slot.cx, slot.cy, iconScale, contrastRgba);
       } else {
@@ -782,15 +942,15 @@ export function generateStampStripPng(options: StripGeneratorOptions): Buffer {
           slot.cy,
           slot.radius,
           { r: 255, g: 255, b: 255, a: 12 },
-          { r: 255, g: 255, b: 255, a: 56 },
-          2.5,
+          isFinalRewardSlot ? goldRingRgba : { r: 255, g: 255, b: 255, a: 56 },
+          isFinalRewardSlot ? 3 : 2.5,
         );
         if (isFinalRewardSlot) {
-          drawBitmap(png, giftPattern, slot.cx, slot.cy, iconScale, {
+          drawBitmap(png, pat, slot.cx, slot.cy, iconScale, {
             r: 255,
             g: 255,
             b: 255,
-            a: 90,
+            a: 120,
           });
         } else {
           drawNumber(png, slot.index + 1, slot.cx, slot.cy, 3, {

@@ -157,7 +157,7 @@ assert.equal(baseline.colorPreset, "green");
 assert.equal(baseline.headerFields[0].label, "STAMPS");
 assert.equal(baseline.headerFields[0].value, "2/6");
 assert.equal(baseline.primaryFields[0].label, "STAMP PROGRESS");
-assert.equal(baseline.primaryFields[0].value, "🍔 🍔 ⚪ ⚪ ⚪ 🎁");
+assert.equal(baseline.primaryFields[0].value, "🍔 🍔 ⚪ ⚪ ⚪ ⚪");
 assert.equal(baseline.secondaryFields[0].label, "REMAINING");
 assert.equal(baseline.secondaryFields[0].value, "4 left");
 assert.equal(baseline.secondaryFields[1].label, "REWARD");
@@ -181,7 +181,7 @@ assert.equal(welcomePass.logoText, "🍔 Burger Bistro");
 assert.equal(welcomePass.colorPreset, "red");
 assert.equal(welcomePass.headerFields[0].value, "1/5");
 assert.equal(welcomePass.primaryFields[0].label, "STAMP PROGRESS");
-assert.equal(welcomePass.primaryFields[0].value, "🍔 ⚪ ⚪ ⚪ 🎁");
+assert.equal(welcomePass.primaryFields[0].value, "🍔 ⚪ ⚪ ⚪ ⚪");
 assert.equal(welcomePass.secondaryFields[0].value, "4 left");
 assert.equal(welcomePass.secondaryFields[1].value, "Free burger meal of your choice 🍔");
 
@@ -202,7 +202,7 @@ const carwashPass = buildBaselineWalletPassPayload({
 assert.equal(carwashPass.logoText, "🚗 Speedy Wash");
 assert.equal(carwashPass.colorPreset, "blue");
 assert.equal(carwashPass.primaryFields[0].label, "STAMP PROGRESS");
-assert.equal(carwashPass.primaryFields[0].value, "🚗 ⚪ ⚪ ⚪ 🎁");
+assert.equal(carwashPass.primaryFields[0].value, "🚗 ⚪ ⚪ ⚪ ⚪");
 
 // Reward unlocked baseline state
 const unlockedBaseline = buildBaselineWalletPassPayload({
@@ -215,8 +215,37 @@ const unlockedBaseline = buildBaselineWalletPassPayload({
   morphed: false,
   targetStamps: 6,
 });
-assert.equal(unlockedBaseline.primaryFields[0].value, "🎁 REWARD UNLOCKED!");
+assert.equal(unlockedBaseline.primaryFields[0].value, "⭐ REWARD UNLOCKED!");
 assert.equal(unlockedBaseline.secondaryFields[0].value, "0 left");
+
+// Explicit customizable finalStampIcon tests (gift & crown)
+const giftFinalPass = buildBaselineWalletPassPayload({
+  serial: "final-gift-1",
+  businessName: "Cafe",
+  offer: "Free Coffee",
+  programType: "stamp",
+  stamps: 1,
+  points: 0,
+  morphed: false,
+  targetStamps: 5,
+  stampIcon: "☕",
+  finalStampIcon: "gift",
+});
+assert.equal(giftFinalPass.primaryFields[0].value, "☕ ⚪ ⚪ ⚪ 🎁");
+
+const crownUnlockedPass = buildBaselineWalletPassPayload({
+  serial: "final-crown-1",
+  businessName: "Salon",
+  offer: "Free Haircut",
+  programType: "stamp",
+  stamps: 5,
+  points: 0,
+  morphed: false,
+  targetStamps: 5,
+  stampIcon: "✂️",
+  finalStampIcon: "crown",
+});
+assert.equal(crownUnlockedPass.primaryFields[0].value, "👑 REWARD UNLOCKED!");
 
 // Assert cross-device metadata encoding and decoding
 const serializedMeta = serializePassTemplateMeta({
@@ -234,6 +263,22 @@ assert.equal(iconToEmoji(parsedMeta.stampIcon), "🍔");
 assert.equal(parsedMeta.stripStyle, "pizzatown");
 assert.equal(parsedMeta.colorPreset, "red");
 assert.equal(parsedMeta.tierMode, "free");
+assert.equal(parsedMeta.finalStampIcon, null);
+
+// Final stamp metadata round-trip
+const crownSerialized = serializePassTemplateMeta({
+  baseId: "salon",
+  stampIcon: "✂️",
+  finalStampIcon: "crown",
+  stripStyle: "pizzatown",
+  colorPreset: "purple",
+  tierMode: "free",
+});
+assert.equal(
+  crownSerialized,
+  "salon__icon-salon__style-pizzatown__preset-purple__tier-free__final-crown",
+);
+assert.equal(parsePassTemplateMeta(crownSerialized).finalStampIcon, "crown");
 
 // Assert FREE_TIER_PRESETS exact hex values & nearestFreeColorPreset RGB mapping
 assert.equal(FREE_TIER_PRESETS.orange, "#e65100");
@@ -298,7 +343,7 @@ const testpassPayload = buildWalletPassPayload({
 assert.equal(testpassPayload.colorPreset, "orange");
 assert.equal(testpassPayload.logoText, "☕ testpass");
 assert.equal(testpassPayload.headerFields[0].value, "1/8");
-assert.equal(testpassPayload.primaryFields[0].value, "☕ ⚪ ⚪ ⚪ ⚪ ⚪ ⚪ 🎁");
+assert.equal(testpassPayload.primaryFields[0].value, "☕ ⚪ ⚪ ⚪ ⚪ ⚪ ⚪ ⚪");
 
 // Assert Pro-to-Free fallback preserves restaurant's saved Free Tier backup (never emerald green)
 const proBackupPayload = buildBaselineWalletPassPayload({

@@ -1,17 +1,22 @@
 import { useState, useMemo } from "react";
 import { autoContrast, type PassTemplate, type ProgramType } from "@/constants/defaultTemplates";
 import type { Locale } from "@/lib/i18n";
-import { Apple, QrCode, Smartphone } from "lucide-react";
+import { Apple, Palette, Pencil, QrCode, Smartphone } from "lucide-react";
 import { generateStampStripSvgDataUri } from "@/lib/strip-svg";
+import { EmojiIcon } from "@/lib/emoji-assets";
 import {
+  finalIconToEmoji,
   FREE_TIER_PRESETS,
   iconToEmoji,
   nearestFreeColorPreset,
   WALLET_COLOR_PRESETS,
+  type FinalStampIconKey,
   type StripStyle,
   type WalletColorPreset,
   type WalletTierMode,
 } from "@/lib/wallet-tier";
+
+export type CardHotspot = "header" | "stamps" | "reward" | "theme";
 
 export interface PassDesign {
   businessName: string;
@@ -28,11 +33,12 @@ export interface PassDesign {
   sarPerPoint: number;
   pointsPerReward: number;
   progress: number;
-  stampIcon?: string;
-  stripStyle?: StripStyle;
-  tierMode?: WalletTierMode;
-  colorPreset?: WalletColorPreset;
-  passCode?: string;
+  stampIcon?: string | undefined;
+  finalStampIcon?: FinalStampIconKey | null | undefined;
+  stripStyle?: StripStyle | undefined;
+  tierMode?: WalletTierMode | undefined;
+  colorPreset?: WalletColorPreset | undefined;
+  passCode?: string | undefined;
 }
 
 export function designFromTemplate(tpl: PassTemplate, program: ProgramType): PassDesign {
@@ -52,6 +58,7 @@ export function designFromTemplate(tpl: PassTemplate, program: ProgramType): Pas
     pointsPerReward: tpl.program.pointsPerReward ?? 100,
     progress: 1,
     stampIcon: "⭐",
+    finalStampIcon: null,
     stripStyle: "pizzatown",
     tierMode: "free",
     colorPreset: nearestFreeColorPreset(tpl.colors.background),
@@ -61,15 +68,19 @@ export function designFromTemplate(tpl: PassTemplate, program: ProgramType): Pas
 function StampGrid({
   target,
   current,
-  emoji,
+  stampIcon,
+  finalStampIcon,
+  compact,
   onSelectStamps,
 }: {
   target: number;
   current: number;
-  emoji: string;
+  stampIcon: string;
+  finalStampIcon?: FinalStampIconKey | null | undefined;
+  compact?: boolean | undefined;
   onSelectStamps?: ((stamps: number) => void) | undefined;
 }) {
-  // 1 row for 5-8 stamps; balanced 2 rows (e.g. 5+4 for 9, 5+5 for 10) so no lone gift dangles
+  // 1 row for 5-8 stamps; balanced 2 rows (e.g. 5+4 for 9, 5+5 for 10)
   const firstRowCount = target <= 8 ? target : Math.ceil(target / 2);
   const rows =
     target <= 8
@@ -79,27 +90,65 @@ function StampGrid({
           Array.from({ length: target - firstRowCount }, (_, i) => i + firstRowCount),
         ];
 
+  const finalEmoji = finalIconToEmoji(finalStampIcon);
+  const iconSize = compact ? (target <= 6 ? 22 : 19) : target <= 6 ? 24 : 21;
+
   return (
-    <div className="space-y-1.5 py-1 select-none">
+    <div className={`${compact ? "space-y-1 py-0.5" : "space-y-1.5 py-1"} select-none`}>
       {rows.map((row, rowIdx) => (
-        <div key={rowIdx} className="flex items-center justify-start gap-2.5">
+        <div
+          key={rowIdx}
+          className={`flex items-center justify-start ${compact ? "gap-1.5" : "gap-2"}`}
+        >
           {row.map((i) => {
             const isStamped = i < current;
             const isFinal = i === target - 1;
-            const icon = isStamped ? emoji : isFinal ? "🎁" : "⚪";
+            const displayIcon = isFinal ? (finalEmoji ?? stampIcon) : stampIcon;
+            const ringClass = isFinal
+              ? "ring-2 ring-amber-400/85 bg-amber-400/15"
+              : isStamped
+                ? "bg-white/15"
+                : "bg-black/20";
+
+            const slotContent = isStamped ? (
+              <EmojiIcon icon={displayIcon} size={iconSize} />
+            ) : isFinal ? (
+              <EmojiIcon
+                icon={displayIcon}
+                size={iconSize - 2}
+                className={finalEmoji ? "opacity-90" : "opacity-55"}
+              />
+            ) : (
+              <span
+                className="block rounded-full bg-white/30"
+                style={{ width: iconSize - 4, height: iconSize - 4 }}
+              />
+            );
+
+            if (!onSelectStamps) {
+              return (
+                <span
+                  key={i}
+                  title={`Stamp ${i + 1}`}
+                  className={`inline-flex items-center justify-center rounded-full p-1 transition-all ${ringClass}`}
+                >
+                  {slotContent}
+                </span>
+              );
+            }
+
             return (
               <button
                 type="button"
                 key={i}
-                onClick={() => onSelectStamps?.(i + 1)}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onSelectStamps(i + 1);
+                }}
                 title={`Stamp ${i + 1}`}
-                className={`text-xl leading-none transition-transform ${
-                  onSelectStamps
-                    ? "cursor-pointer hover:scale-125 active:scale-95"
-                    : "cursor-default"
-                }`}
+                className={`inline-flex items-center justify-center rounded-full p-1 transition-transform cursor-pointer hover:scale-115 active:scale-95 ${ringClass}`}
               >
-                {icon}
+                {slotContent}
               </button>
             );
           })}
@@ -109,15 +158,38 @@ function StampGrid({
   );
 }
 
+function HotspotBadge({ label, active }: { label: string; active?: boolean | undefined }) {
+  return (
+    <span
+      className={`pointer-events-none absolute -top-2 end-1.5 z-10 inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[9px] font-bold leading-none shadow-sm transition-colors ${
+        active
+          ? "bg-emerald-400 text-zinc-950"
+          : "bg-zinc-950/85 text-white ring-1 ring-white/25"
+      }`}
+    >
+      <Pencil className="size-2.5" />
+      <span>{label}</span>
+    </span>
+  );
+}
+
 function PassBody({
   design,
   locale,
   walletType,
+  compact,
+  interactiveHotspots,
+  activeHotspot,
+  onTapHotspot,
   onSelectStamps,
 }: {
   design: PassDesign;
   locale: Locale;
   walletType: "apple" | "google";
+  compact?: boolean | undefined;
+  interactiveHotspots?: boolean | undefined;
+  activeHotspot?: CardHotspot | null | undefined;
+  onTapHotspot?: ((slot: CardHotspot) => void) | undefined;
   onSelectStamps?: ((stamps: number) => void) | undefined;
 }) {
   const isFree = design.tierMode === "free";
@@ -127,15 +199,14 @@ function PassBody({
       : design.background;
 
   const fg = autoContrast(presetHex);
-  const businessName =
-    locale === "ar"
-      ? design.businessName || design.businessNameEn || "متجرك"
-      : design.businessNameEn || design.businessName || "Your Store";
+  const ar = locale === "ar";
+  const businessName = ar
+    ? design.businessName || design.businessNameEn || "متجرك"
+    : design.businessNameEn || design.businessName || "Your Store";
   const emoji = iconToEmoji(design.stampIcon || "⭐");
-  const headline =
-    locale === "ar"
-      ? design.headline || "مكافأة بعد اكتمال الأختام"
-      : design.headlineEn || "Reward upon completion";
+  const headline = ar
+    ? design.headline || "مكافأة بعد اكتمال الأختام"
+    : design.headlineEn || "Reward upon completion";
 
   const target = Math.max(1, design.targetStamps || 8);
   const current = Math.max(0, Math.min(design.progress || 0, target));
@@ -152,6 +223,7 @@ function PassBody({
         brandColor: design.background,
         accentColor: design.accent,
         stampIcon: design.stampIcon,
+        finalStampIcon: design.finalStampIcon,
         stripStyle: design.stripStyle || "pizzatown",
       });
     } catch {
@@ -164,141 +236,245 @@ function PassBody({
     design.background,
     design.accent,
     design.stampIcon,
+    design.finalStampIcon,
     design.stripStyle,
   ]);
 
   const isGoogle = walletType === "google";
 
-  return (
-    <div className="flex flex-col justify-between gap-5" style={{ color: fg }}>
-      {/* Header Row: Single clean logo/icon + business name on left, stacked native counter on right */}
-      <div className="flex items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5 min-w-0 flex-1">
-          {design.logoUrl ? (
-            <img
-              src={design.logoUrl}
-              alt=""
-              className={`size-8 object-contain shrink-0 ${
-                isGoogle ? "rounded-full bg-white/15 p-0.5" : "rounded-lg"
-              }`}
-            />
-          ) : (
-            <span
-              className={`grid size-8 place-items-center text-base shrink-0 ${
-                isGoogle ? "rounded-full" : "rounded-lg"
-              }`}
-              style={{ backgroundColor: `${fg}1f` }}
-            >
-              {emoji}
-            </span>
-          )}
-          <p className="truncate text-[15px] font-semibold tracking-tight leading-tight" title={businessName}>
-            {businessName}
-          </p>
-        </div>
+  function hotspotClass(slot: CardHotspot) {
+    if (!interactiveHotspots) return "";
+    const isActive = activeHotspot === slot;
+    return `relative w-full text-start rounded-xl p-1.5 -mx-1.5 transition-all cursor-pointer border ${
+      isActive
+        ? "border-emerald-400 bg-white/10 ring-2 ring-emerald-400/70"
+        : "border-dashed border-white/40 hover:border-white/75 hover:bg-white/5"
+    }`;
+  }
 
-        {/* Stacked native Apple/Google Wallet header field */}
-        <div className="shrink-0 text-end">
-          <p className="text-[10px] font-semibold uppercase tracking-wider opacity-80 leading-none">
-            {design.program === "points"
-              ? locale === "ar"
-                ? "النقاط"
-                : "POINTS"
-              : locale === "ar"
-                ? "الأختام"
-                : "STAMPS"}
-          </p>
-          <p className="mt-1 text-2xl font-light tracking-tight tabular-nums leading-none">
-            {design.program === "points" ? current * 25 : `${current}/${target}`}
-          </p>
-        </div>
-      </div>
-
-      {/* Center Stamp / Strip Area directly on card canvas */}
-      {design.program === "stamp" || design.program === "coupon_morph" ? (
-        <div>
-          {!isFree && stripDataUri ? (
-            <div className="relative overflow-hidden rounded-xl shadow-sm group">
-              <img
-                src={stripDataUri}
-                alt="Wallet Pass Strip"
-                className="w-full h-auto aspect-[3/1] object-cover block"
-              />
-              {onSelectStamps && (
-                <div className="absolute inset-0 flex items-center justify-around opacity-0 group-hover:opacity-100 transition-opacity bg-black/50 backdrop-blur-xs">
-                  {Array.from({ length: target }).map((_, i) => (
-                    <button
-                      key={i}
-                      type="button"
-                      onClick={() => onSelectStamps(i + 1)}
-                      title={`Set to ${i + 1} stamps`}
-                      className="size-7 rounded-full bg-white/20 hover:bg-white text-white hover:text-black font-bold text-[10px] flex items-center justify-center transition-all cursor-pointer"
-                    >
-                      {i + 1}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-          ) : (
-            <div className="space-y-1">
-              <p className="text-[10px] font-semibold uppercase tracking-wider opacity-80">
-                {locale === "ar" ? "تقدم الأختام" : "STAMP PROGRESS"}
-              </p>
-              <StampGrid
-                target={target}
-                current={current}
-                emoji={emoji}
-                onSelectStamps={onSelectStamps}
-              />
-            </div>
-          )}
-        </div>
-      ) : (
-        <div className="space-y-1">
-          <p className="text-[10px] uppercase tracking-wider opacity-80 font-semibold">
-            {locale === "ar" ? "رصيد النقاط" : "POINTS BALANCE"}
-          </p>
-          <p className="text-3xl font-light tabular-nums leading-none">
-            {current * 25} <span className="text-sm font-medium opacity-80">PTS</span>
-          </p>
-        </div>
-      )}
-
-      {/* Auxiliary 2-Column Row: REMAINING (start) + REWARD (end) */}
-      <div className="grid grid-cols-[auto_1fr] items-start gap-4">
-        <div className="text-start">
-          <p className="text-[10px] uppercase tracking-wider opacity-75 font-semibold">
-            {locale === "ar" ? "المتبقي" : "REMAINING"}
-          </p>
-          <p className="mt-0.5 text-[15px] font-normal leading-snug">
-            {remaining} {locale === "ar" ? "أختام" : "left"}
-          </p>
-        </div>
-
-        <div className="text-end min-w-0">
-          <p className="text-[10px] uppercase tracking-wider opacity-75 font-semibold">
-            {locale === "ar" ? "المكافأة" : "REWARD"}
-          </p>
-          <p
-            dir="auto"
-            className="mt-0.5 text-[15px] font-normal leading-snug line-clamp-2"
-            title={headline}
+  const headerContent = (
+    <div className="flex w-full items-center justify-between gap-2.5">
+      <div className="flex items-center gap-2 min-w-0 flex-1">
+        {design.logoUrl ? (
+          <img
+            src={design.logoUrl}
+            alt=""
+            className={`${compact ? "size-7" : "size-8"} object-cover shrink-0 bg-white/15 ${
+              isGoogle ? "rounded-full p-0.5" : "rounded-lg"
+            }`}
+          />
+        ) : (
+          <span
+            className={`grid ${compact ? "size-7" : "size-8"} place-items-center shrink-0 ${
+              isGoogle ? "rounded-full" : "rounded-lg"
+            }`}
+            style={{ backgroundColor: `${fg}1f` }}
           >
-            {headline}
-          </p>
-        </div>
+            <EmojiIcon icon={emoji} size={compact ? 18 : 20} />
+          </span>
+        )}
+        <p
+          className={`truncate font-semibold tracking-tight leading-tight ${
+            compact ? "text-[14px]" : "text-[15px]"
+          }`}
+          title={businessName}
+        >
+          {businessName}
+        </p>
       </div>
 
-      {/* Centered Square QR Block */}
-      <div className="pt-2 flex justify-center">
-        <div
-          className={`bg-white flex flex-col items-center justify-center text-center shadow-sm ${
-            isGoogle ? "rounded-2xl p-3.5 w-[156px]" : "rounded-lg p-3 w-[148px]"
+      {/* Stacked native Apple/Google Wallet header field */}
+      <div className="shrink-0 text-end">
+        <p className="text-[9px] font-semibold uppercase tracking-wider opacity-80 leading-none">
+          {design.program === "points"
+            ? ar
+              ? "النقاط"
+              : "POINTS"
+            : ar
+              ? "الأختام"
+              : "STAMPS"}
+        </p>
+        <p
+          className={`mt-0.5 font-light tracking-tight tabular-nums leading-none ${
+            compact ? "text-lg" : "text-2xl"
           }`}
         >
-          <QrCode className="size-24 text-zinc-950 stroke-[1.75]" />
-          <p className="mt-1.5 text-[11px] font-mono font-semibold text-zinc-900 tracking-wider leading-none">
+          {design.program === "points" ? current * 25 : `${current}/${target}`}
+        </p>
+      </div>
+    </div>
+  );
+
+  const stampsContent =
+    design.program === "stamp" || design.program === "coupon_morph" ? (
+      <div>
+        {!isFree && stripDataUri ? (
+          <div className="relative overflow-hidden rounded-xl shadow-sm group">
+            <img
+              src={stripDataUri}
+              alt="Wallet Pass Strip"
+              className="w-full h-auto aspect-[3/1] object-cover block"
+            />
+            {onSelectStamps && !interactiveHotspots && (
+              <div className="absolute inset-0 flex items-center justify-around opacity-0 group-hover:opacity-100 transition-opacity bg-black/50 backdrop-blur-xs">
+                {Array.from({ length: target }).map((_, i) => (
+                  <button
+                    key={i}
+                    type="button"
+                    onClick={() => onSelectStamps(i + 1)}
+                    title={`Set to ${i + 1} stamps`}
+                    className="size-7 rounded-full bg-white/20 hover:bg-white text-white hover:text-black font-bold text-[10px] flex items-center justify-center transition-all cursor-pointer"
+                  >
+                    {i + 1}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="space-y-0.5">
+            <p className="text-[9px] font-semibold uppercase tracking-wider opacity-80">
+              {ar ? "تقدم الأختام" : "STAMP PROGRESS"}
+            </p>
+            <StampGrid
+              target={target}
+              current={current}
+              stampIcon={emoji}
+              finalStampIcon={design.finalStampIcon}
+              compact={compact}
+              onSelectStamps={interactiveHotspots ? undefined : onSelectStamps}
+            />
+          </div>
+        )}
+      </div>
+    ) : (
+      <div className="space-y-1">
+        <p className="text-[10px] uppercase tracking-wider opacity-80 font-semibold">
+          {ar ? "رصيد النقاط" : "POINTS BALANCE"}
+        </p>
+        <p className="text-3xl font-light tabular-nums leading-none">
+          {current * 25} <span className="text-sm font-medium opacity-80">PTS</span>
+        </p>
+      </div>
+    );
+
+  const rewardContent = (
+    <div className="grid w-full grid-cols-[auto_1fr] items-start gap-3">
+      <div className="text-start">
+        <p className="text-[9px] uppercase tracking-wider opacity-75 font-semibold">
+          {ar ? "المتبقي" : "REMAINING"}
+        </p>
+        <p className={`mt-0.5 font-normal leading-snug ${compact ? "text-[13px]" : "text-[15px]"}`}>
+          {remaining} {ar ? "أختام" : "left"}
+        </p>
+      </div>
+
+      <div className="text-end min-w-0">
+        <p className="text-[9px] uppercase tracking-wider opacity-75 font-semibold">
+          {ar ? "المكافأة" : "REWARD"}
+        </p>
+        <p
+          dir="auto"
+          className={`mt-0.5 font-normal leading-snug line-clamp-2 ${
+            compact ? "text-[13px]" : "text-[15px]"
+          }`}
+          title={headline}
+        >
+          {headline}
+        </p>
+      </div>
+    </div>
+  );
+
+  return (
+    <div
+      className={`flex flex-col justify-between ${compact ? "gap-2.5" : "gap-5"}`}
+      style={{ color: fg }}
+    >
+      {/* Header Row */}
+      {interactiveHotspots ? (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onTapHotspot?.("header");
+          }}
+          className={hotspotClass("header")}
+          aria-label={ar ? "تعديل الشعار واسم النشاط" : "Edit logo and business name"}
+        >
+          <HotspotBadge
+            label={ar ? "الاسم" : "Name"}
+            active={activeHotspot === "header"}
+          />
+          {headerContent}
+        </button>
+      ) : (
+        headerContent
+      )}
+
+      {/* Stamp Grid Area */}
+      {interactiveHotspots ? (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onTapHotspot?.("stamps");
+          }}
+          className={hotspotClass("stamps")}
+          aria-label={ar ? "تعديل الأختام" : "Edit stamps"}
+        >
+          <HotspotBadge
+            label={ar ? "الأختام" : "Stamps"}
+            active={activeHotspot === "stamps"}
+          />
+          {stampsContent}
+        </button>
+      ) : (
+        stampsContent
+      )}
+
+      {/* Reward Row */}
+      {interactiveHotspots ? (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onTapHotspot?.("reward");
+          }}
+          className={hotspotClass("reward")}
+          aria-label={ar ? "تعديل المكافأة" : "Edit reward"}
+        >
+          <HotspotBadge
+            label={ar ? "المكافأة" : "Reward"}
+            active={activeHotspot === "reward"}
+          />
+          {rewardContent}
+        </button>
+      ) : (
+        rewardContent
+      )}
+
+      {/* Centered Square QR Block */}
+      <div className={`${compact ? "pt-0.5" : "pt-2"} flex justify-center`}>
+        <div
+          className={`bg-white flex flex-col items-center justify-center text-center shadow-sm ${
+            compact
+              ? isGoogle
+                ? "rounded-xl p-2 w-[92px]"
+                : "rounded-lg p-2 w-[88px]"
+              : isGoogle
+                ? "rounded-2xl p-3.5 w-[156px]"
+                : "rounded-lg p-3 w-[148px]"
+          }`}
+        >
+          <QrCode
+            className={`${compact ? "size-12" : "size-24"} text-zinc-950 stroke-[1.75]`}
+          />
+          <p
+            className={`mt-1 font-mono font-semibold text-zinc-900 tracking-wider leading-none ${
+              compact ? "text-[9px]" : "text-[11px]"
+            }`}
+          >
             {altCode}
           </p>
         </div>
@@ -312,13 +488,35 @@ export function PassPreview({
   locale,
   onSelectStamps,
   showToggle = true,
+  walletType: controlledWalletType,
+  onWalletTypeChange,
+  showLocaleToggle = false,
+  onLocaleChange,
+  compact = false,
+  interactiveHotspots = false,
+  activeHotspot = null,
+  onTapHotspot,
 }: {
   design: PassDesign;
   locale: Locale;
   onSelectStamps?: ((stamps: number) => void) | undefined;
-  showToggle?: boolean;
+  showToggle?: boolean | undefined;
+  walletType?: "apple" | "google" | undefined;
+  onWalletTypeChange?: ((next: "apple" | "google") => void) | undefined;
+  showLocaleToggle?: boolean | undefined;
+  onLocaleChange?: ((next: Locale) => void) | undefined;
+  compact?: boolean | undefined;
+  interactiveHotspots?: boolean | undefined;
+  activeHotspot?: CardHotspot | null | undefined;
+  onTapHotspot?: ((slot: CardHotspot) => void) | undefined;
 }) {
-  const [walletType, setWalletType] = useState<"apple" | "google">("apple");
+  const [internalWalletType, setInternalWalletType] = useState<"apple" | "google">("apple");
+  const walletType = controlledWalletType ?? internalWalletType;
+
+  function setWalletType(next: "apple" | "google") {
+    if (onWalletTypeChange) onWalletTypeChange(next);
+    else setInternalWalletType(next);
+  }
 
   const isFree = design.tierMode === "free";
   const effectiveBg =
@@ -326,71 +524,134 @@ export function PassPreview({
       ? WALLET_COLOR_PRESETS[design.colorPreset].hex
       : design.background;
 
+  const ar = locale === "ar";
+  const cardRadius = walletType === "apple" ? "rounded-[14px]" : "rounded-[24px]";
+  const cardPadding = compact ? "p-3" : walletType === "apple" ? "p-4" : "p-4.5";
+
   return (
-    <div className="w-full mx-auto space-y-3">
-      {showToggle && (
-        <div className="flex items-center justify-center">
-          <div className="inline-flex rounded-xl bg-zinc-900 border border-zinc-800 p-0.5 text-[11px] font-medium">
-            <button
-              type="button"
-              onClick={() => setWalletType("apple")}
-              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg transition-colors ${
-                walletType === "apple"
-                  ? "bg-zinc-800 text-white shadow-xs"
-                  : "text-zinc-400 hover:text-zinc-200"
-              }`}
-            >
-              <Apple className="size-3" />
-              <span>Apple Wallet</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setWalletType("google")}
-              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg transition-colors ${
-                walletType === "google"
-                  ? "bg-zinc-800 text-white shadow-xs"
-                  : "text-zinc-400 hover:text-zinc-200"
-              }`}
-            >
-              <Smartphone className="size-3" />
-              <span>Google Wallet</span>
-            </button>
-          </div>
+    <div className={`w-full mx-auto ${compact ? "space-y-2" : "space-y-3"}`}>
+      {(showToggle || showLocaleToggle) && (
+        <div className="flex flex-wrap items-center justify-center gap-1.5">
+          {showToggle && (
+            <div className="inline-flex rounded-xl bg-zinc-900 border border-zinc-800 p-0.5 text-[11px] font-medium">
+              <button
+                type="button"
+                onClick={() => setWalletType("apple")}
+                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
+                  walletType === "apple"
+                    ? "bg-zinc-800 text-white shadow-xs"
+                    : "text-zinc-400 hover:text-zinc-200"
+                }`}
+              >
+                <Apple className="size-3" />
+                <span>Apple Wallet</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setWalletType("google")}
+                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
+                  walletType === "google"
+                    ? "bg-zinc-800 text-white shadow-xs"
+                    : "text-zinc-400 hover:text-zinc-200"
+                }`}
+              >
+                <Smartphone className="size-3" />
+                <span>Google Wallet</span>
+              </button>
+            </div>
+          )}
+
+          {showLocaleToggle && onLocaleChange && (
+            <div className="inline-flex rounded-xl bg-zinc-900 border border-zinc-800 p-0.5 text-[11px] font-semibold">
+              <button
+                type="button"
+                onClick={() => onLocaleChange("en")}
+                className={`px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
+                  locale === "en"
+                    ? "bg-emerald-500/20 text-emerald-300"
+                    : "text-zinc-400 hover:text-zinc-200"
+                }`}
+              >
+                EN
+              </button>
+              <button
+                type="button"
+                onClick={() => onLocaleChange("ar")}
+                className={`px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
+                  locale === "ar"
+                    ? "bg-emerald-500/20 text-emerald-300"
+                    : "text-zinc-400 hover:text-zinc-200"
+                }`}
+              >
+                عربي
+              </button>
+            </div>
+          )}
         </div>
       )}
 
       {/* Authentic Native Card Geometry */}
-      {walletType === "apple" ? (
-        <figure className="relative transition-all">
-          <div
-            className="w-full max-w-[320px] mx-auto rounded-[14px] p-4 transition-colors duration-200 shadow-[0_18px_40px_-12px_rgba(0,0,0,0.65)] ring-1 ring-white/10"
-            style={{ backgroundColor: effectiveBg }}
-            dir={locale === "ar" ? "rtl" : "ltr"}
-          >
-            <PassBody
-              design={design}
-              locale={locale}
-              walletType="apple"
-              onSelectStamps={onSelectStamps}
-            />
-          </div>
-        </figure>
-      ) : (
-        <figure className="relative transition-all">
-          <div
-            className="w-full max-w-[320px] mx-auto overflow-hidden rounded-[24px] p-4.5 transition-colors duration-200 shadow-[0_18px_40px_-12px_rgba(0,0,0,0.65)] ring-1 ring-white/10"
-            style={{ backgroundColor: effectiveBg }}
-            dir={locale === "ar" ? "rtl" : "ltr"}
-          >
-            <PassBody
-              design={design}
-              locale={locale}
-              walletType="google"
-              onSelectStamps={onSelectStamps}
-            />
-          </div>
-        </figure>
-      )}
+      <figure className="relative transition-all">
+        <div
+          onClick={interactiveHotspots ? () => onTapHotspot?.("theme") : undefined}
+          role={interactiveHotspots ? "button" : undefined}
+          tabIndex={interactiveHotspots ? 0 : undefined}
+          onKeyDown={
+            interactiveHotspots
+              ? (e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    onTapHotspot?.("theme");
+                  }
+                }
+              : undefined
+          }
+          aria-label={
+            interactiveHotspots
+              ? ar
+                ? "تغيير لون البطاقة والتصميم"
+                : "Change card color and theme"
+              : undefined
+          }
+          className={`relative w-full max-w-[320px] mx-auto ${cardRadius} ${cardPadding} transition-colors duration-200 shadow-[0_18px_40px_-12px_rgba(0,0,0,0.65)] ${
+            interactiveHotspots
+              ? activeHotspot === "theme"
+                ? "ring-2 ring-emerald-400 cursor-pointer"
+                : "ring-1 ring-dashed ring-white/35 cursor-pointer"
+              : "ring-1 ring-white/10"
+          }`}
+          style={{ backgroundColor: effectiveBg }}
+          dir={locale === "ar" ? "rtl" : "ltr"}
+        >
+          {interactiveHotspots && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onTapHotspot?.("theme");
+              }}
+              className={`absolute -bottom-2.5 start-3 z-10 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[9px] font-bold shadow-sm transition-colors cursor-pointer ${
+                activeHotspot === "theme"
+                  ? "bg-emerald-400 text-zinc-950"
+                  : "bg-zinc-950/90 text-white ring-1 ring-white/25"
+              }`}
+            >
+              <Palette className="size-2.5" />
+              <span>{ar ? "اللون" : "Theme"}</span>
+            </button>
+          )}
+          <PassBody
+            design={design}
+            locale={locale}
+            walletType={walletType}
+            compact={compact}
+            interactiveHotspots={interactiveHotspots}
+            activeHotspot={activeHotspot}
+            onTapHotspot={onTapHotspot}
+            onSelectStamps={onSelectStamps}
+          />
+        </div>
+      </figure>
     </div>
   );
 }

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Loader2, Globe, Sparkles, ArrowRight, ArrowLeft } from "lucide-react";
+import { Loader2, Globe, ArrowRight, ArrowLeft } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/lib/supabase";
 import { useLocale } from "@/lib/i18n";
@@ -158,9 +158,11 @@ export function AuthSignIn({
         {/* Brand Header & Language Pill */}
         <div className="flex items-center justify-between px-2">
           <div className="flex items-center gap-2">
-            <div className="grid size-9 place-items-center rounded-xl bg-zinc-900 border border-zinc-800 text-emerald-400">
-              <Sparkles className="size-4" />
-            </div>
+            <img
+              src="/logo-mark.png"
+              alt="PointPass"
+              className="size-9 shrink-0 rounded-xl object-cover ring-1 ring-white/15 shadow-xs"
+            />
             <div>
               <span className="text-base font-extrabold tracking-tight text-white block leading-none">
                 PointPass<span className="text-emerald-400">.</span>

@@ -19,10 +19,12 @@ import {
   Loader2,
   QrCode,
   Sparkles,
+  Smartphone,
   Stamp,
 } from "lucide-react";
 import {
   WALLET_COLOR_PRESETS,
+  type FinalStampIconKey,
   type StripStyle,
   type WalletColorPreset,
   type WalletTierMode,
@@ -47,11 +49,13 @@ export interface OwnerOverviewProps {
   };
   ar: boolean;
   onNavigateTab: (tab: string) => void;
-  design?: PassDesign;
-  tierMode?: WalletTierMode;
-  colorPreset?: WalletColorPreset;
-  stripStyle?: StripStyle;
-  stampIcon?: string;
+  onOpenQrModal?: (() => void) | undefined;
+  design?: PassDesign | undefined;
+  tierMode?: WalletTierMode | undefined;
+  colorPreset?: WalletColorPreset | undefined;
+  stripStyle?: StripStyle | undefined;
+  stampIcon?: string | undefined;
+  finalStampIcon?: FinalStampIconKey | null | undefined;
 }
 
 type LifecycleSummary = {
@@ -71,11 +75,13 @@ export function OwnerOverview({
   business,
   ar,
   onNavigateTab,
+  onOpenQrModal,
   design,
   tierMode = "free",
   colorPreset = "green",
   stripStyle = "pizzatown",
   stampIcon = "⭐",
+  finalStampIcon = null,
 }: OwnerOverviewProps) {
   const [canvasInstance, setCanvasInstance] = useState<HTMLCanvasElement | null>(null);
   const [statsExpanded, setStatsExpanded] = useState(false);
@@ -177,6 +183,7 @@ export function OwnerOverview({
         background: tierMode === "free" ? WALLET_COLOR_PRESETS[colorPreset].hex : design.background,
         accent: tierMode === "free" ? WALLET_COLOR_PRESETS[colorPreset].accent : design.accent,
         stampIcon,
+        finalStampIcon,
         stripStyle,
         tierMode,
         colorPreset,
@@ -195,8 +202,8 @@ export function OwnerOverview({
         tierMode === "free"
           ? WALLET_COLOR_PRESETS[colorPreset].accent
           : business.accent_color || "#10B981",
-      headline: (ar ? business.offer_ar : business.offer_en) || "مكافأة مجانية 🎁",
-      headlineEn: business.offer_en || "Special Reward 🎁",
+      headline: (ar ? business.offer_ar : business.offer_en) || "مكافأة مجانية",
+      headlineEn: business.offer_en || "Special Reward",
       subline: ar ? "مكافأتك الجاية على بُعد زيارة" : "Thanks for your loyalty",
       sublineEn: "Thanks for your loyalty",
       program: business.program_type,
@@ -205,11 +212,12 @@ export function OwnerOverview({
       pointsPerReward: business.points_per_reward ?? 100,
       progress: 1,
       stampIcon,
+      finalStampIcon,
       stripStyle,
       tierMode,
       colorPreset,
     };
-  }, [design, business, ar, tierMode, colorPreset, stripStyle, stampIcon]);
+  }, [design, business, ar, tierMode, colorPreset, stripStyle, stampIcon, finalStampIcon]);
 
   const redemptionRatePercent = analytics?.summary.redemptionRate
     ? Math.round(analytics.summary.redemptionRate * 100)
@@ -409,6 +417,27 @@ export function OwnerOverview({
             </div>
           </div>
         </div>
+      </div>
+
+      {/* MOBILE ONLY: Primary 1-tap actions (Cashier Scanner & Counter QR) */}
+      <div className="grid grid-cols-2 gap-2.5 md:hidden">
+        <a
+          href="/scan"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="flex min-h-[48px] items-center justify-center gap-2 rounded-2xl bg-emerald-600 px-3 text-xs font-bold text-white shadow-sm active:scale-[0.98]"
+        >
+          <Smartphone className="size-4 shrink-0" />
+          <span className="truncate">{ar ? "شاشة الكاشير" : "Cashier Scanner"}</span>
+        </a>
+        <button
+          type="button"
+          onClick={() => onOpenQrModal?.()}
+          className="flex min-h-[48px] items-center justify-center gap-2 rounded-2xl border border-zinc-700 bg-zinc-900 px-3 text-xs font-bold text-zinc-100 active:scale-[0.98] cursor-pointer"
+        >
+          <QrCode className="size-4 shrink-0 text-emerald-400" />
+          <span className="truncate">{ar ? "باركود الطاولة" : "Counter QR"}</span>
+        </button>
       </div>
 
       {/* COLLAPSIBLE LEGACY-HOLDERS STATUS LINE (auto-hidden when 0) */}

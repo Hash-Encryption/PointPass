@@ -1,6 +1,47 @@
 export type WalletTierMode = "free" | "pro";
 export type StripStyle = "pizzatown" | "nails_white" | "linear_dark";
 export type WalletColorPreset = "dark" | "blue" | "green" | "red" | "purple" | "orange";
+export type FinalStampIconKey = "sparkles" | "crown" | "trophy" | "party" | "check" | "gift";
+
+export const FINAL_STAMP_ICON_KEYS: readonly FinalStampIconKey[] = [
+  "sparkles",
+  "crown",
+  "trophy",
+  "party",
+  "check",
+  "gift",
+] as const;
+
+export const FINAL_STAMP_EMOJI_MAP: Record<FinalStampIconKey, string> = {
+  sparkles: "✨",
+  crown: "👑",
+  trophy: "🏆",
+  party: "🎉",
+  check: "✅",
+  gift: "🎁",
+};
+
+export function normalizeFinalStampIcon(value?: string | null): FinalStampIconKey | null {
+  if (!value) return null;
+  const clean = value.trim().toLowerCase();
+  if (
+    clean === "sparkles" ||
+    clean === "crown" ||
+    clean === "trophy" ||
+    clean === "party" ||
+    clean === "check" ||
+    clean === "gift"
+  ) {
+    return clean;
+  }
+  return null;
+}
+
+export function finalIconToEmoji(key?: FinalStampIconKey | string | null): string | null {
+  const normalized = normalizeFinalStampIcon(key);
+  if (!normalized) return null;
+  return FINAL_STAMP_EMOJI_MAP[normalized];
+}
 
 /**
  * Authoritative Pro entitlement check.
@@ -16,23 +57,24 @@ export type StampIconKey = string;
 export type StripStyleKey = StripStyle;
 
 export const STAMP_ICONS = [
-  "⭐",
   "☕",
+  "⭐",
   "🍔",
   "🥐",
   "✂️",
   "🚗",
-  "🩺",
+  "💅",
   "🏋️",
   "💆",
-  "💅",
   "🛍️",
-  "🎁",
+  "🔥",
+  "❤️",
 ] as const;
 
 export interface PassTemplateMeta {
   baseId: string;
   stampIcon: string;
+  finalStampIcon: FinalStampIconKey | null;
   stripStyle: StripStyle;
   colorPreset: WalletColorPreset;
   tierMode: WalletTierMode;
@@ -172,6 +214,8 @@ export const ICON_EMOJI_MAP: Record<string, string> = {
   spa: "💆",
   nails: "💅",
   retail: "🛍️",
+  flame: "🔥",
+  heart: "❤️",
   gift: "🎁",
   star: "⭐",
 };
@@ -187,6 +231,9 @@ export const EMOJI_ICON_MAP: Record<string, string> = {
   "💆": "spa",
   "💅": "nails",
   "🛍️": "retail",
+  "🔥": "flame",
+  "❤️": "heart",
+  "❤": "heart",
   "🎁": "gift",
   "⭐": "star",
 };
@@ -210,6 +257,8 @@ export type CanonicalStampIconKey =
   | "spa"
   | "nails"
   | "retail"
+  | "flame"
+  | "heart"
   | "star"
   | "gift";
 
@@ -227,6 +276,8 @@ export const STAMP_ICON_DEFAULT_REWARDS: Record<CanonicalStampIconKey, Canonical
   spa: { en: "Free Express Massage Session 💆", ar: "جلسة مساج مجانية 💆" },
   nails: { en: "Free Classic Manicure 💅", ar: "جلسة مناكير مجانية 💅" },
   retail: { en: "25 SAR Shopping Voucher 🛍️", ar: "خصم 25 ريال على مشترياتك 🛍️" },
+  flame: { en: "50% Off Next Order", ar: "خصم 50% على طلبك القادم" },
+  heart: { en: "Free VIP Reward", ar: "مكافأة VIP مجانية" },
   star: { en: "Free VIP Reward ⭐", ar: "مكافأة VIP مجانية ⭐" },
   gift: { en: "Free VIP Reward ⭐", ar: "مكافأة VIP مجانية ⭐" },
 };
@@ -305,6 +356,8 @@ export function emojiToIcon(emojiOrText?: string | null): string {
   if (lower.includes("spa") || lower.includes("massage")) return "spa";
   if (lower.includes("nail") || lower.includes("manicure")) return "nails";
   if (lower.includes("retail") || lower.includes("shop") || lower.includes("store")) return "retail";
+  if (lower.includes("flame") || lower.includes("fire") || lower.includes("hot")) return "flame";
+  if (lower.includes("heart") || lower.includes("love")) return "heart";
   if (lower.includes("gift")) return "gift";
   return "star";
 }
@@ -313,6 +366,7 @@ export interface SerializePassTemplateOptions {
   colorPreset?: WalletColorPreset | null | undefined;
   tierMode?: WalletTierMode | null | undefined;
   brandColor?: string | null | undefined;
+  finalStampIcon?: FinalStampIconKey | null | undefined;
 }
 
 export function serializePassTemplateMeta(
@@ -321,6 +375,7 @@ export function serializePassTemplateMeta(
     | {
         baseId?: string | null | undefined;
         stampIcon?: string | null | undefined;
+        finalStampIcon?: FinalStampIconKey | null | undefined;
         stripStyle?: StripStyle | null | undefined;
         colorPreset?: WalletColorPreset | null | undefined;
         tierMode?: WalletTierMode | null | undefined;
@@ -333,6 +388,7 @@ export function serializePassTemplateMeta(
 ): string {
   let base = "blank";
   let iconRaw: string | null | undefined;
+  let finalRaw: FinalStampIconKey | null | undefined;
   let styleRaw: StripStyle | null | undefined;
   let presetRaw: WalletColorPreset | null | undefined;
   let tierRaw: WalletTierMode | null | undefined;
@@ -341,6 +397,7 @@ export function serializePassTemplateMeta(
   if (typeof baseIdOrParams === "object" && baseIdOrParams !== null) {
     base = baseIdOrParams.baseId?.trim() || "blank";
     iconRaw = baseIdOrParams.stampIcon;
+    finalRaw = baseIdOrParams.finalStampIcon;
     styleRaw = baseIdOrParams.stripStyle;
     presetRaw = baseIdOrParams.colorPreset;
     tierRaw = baseIdOrParams.tierMode;
@@ -349,6 +406,7 @@ export function serializePassTemplateMeta(
     base =
       typeof baseIdOrParams === "string" && baseIdOrParams.trim() ? baseIdOrParams.trim() : "blank";
     iconRaw = stampIcon;
+    finalRaw = options?.finalStampIcon;
     styleRaw = stripStyle;
     presetRaw = options?.colorPreset;
     tierRaw = options?.tierMode;
@@ -356,6 +414,7 @@ export function serializePassTemplateMeta(
   }
 
   const icon = emojiToIcon(iconRaw || "star");
+  const finalIcon = normalizeFinalStampIcon(finalRaw);
   const style: StripStyle = styleRaw || "pizzatown";
   const tier: WalletTierMode = tierRaw === "pro" ? "pro" : "free";
   // In Pro mode, always sync the Free Tier backup colorPreset from brandColor via nearestFreeColorPreset
@@ -364,7 +423,8 @@ export function serializePassTemplateMeta(
       ? nearestFreeColorPreset(brandColorRaw)
       : presetRaw || (brandColorRaw ? nearestFreeColorPreset(brandColorRaw) : "dark");
 
-  return `${base}__icon-${icon}__style-${style}__preset-${preset}__tier-${tier}`;
+  const suffix = finalIcon ? `__final-${finalIcon}` : "";
+  return `${base}__icon-${icon}__style-${style}__preset-${preset}__tier-${tier}${suffix}`;
 }
 
 export function parsePassTemplateMeta(
@@ -379,6 +439,7 @@ export function parsePassTemplateMeta(
     return {
       baseId: "blank",
       stampIcon: "star",
+      finalStampIcon: null,
       stripStyle: "pizzatown",
       colorPreset: fallbackPreset,
       tierMode: "free",
@@ -390,6 +451,7 @@ export function parsePassTemplateMeta(
   const baseId = parts[0] || "blank";
 
   let stampIcon = "star";
+  let finalStampIcon: FinalStampIconKey | null = null;
   let stripStyle: StripStyle = "pizzatown";
   let colorPreset: WalletColorPreset = fallbackPreset;
   let hasExplicitPreset = false;
@@ -398,6 +460,8 @@ export function parsePassTemplateMeta(
   for (const part of parts.slice(1)) {
     if (part.startsWith("icon-")) {
       stampIcon = part.slice(5);
+    } else if (part.startsWith("final-")) {
+      finalStampIcon = normalizeFinalStampIcon(part.slice(6));
     } else if (part.startsWith("style-")) {
       const s = part.slice(6);
       if (s === "pizzatown" || s === "nails_white" || s === "linear_dark") {
@@ -464,6 +528,7 @@ export function parsePassTemplateMeta(
   return {
     baseId,
     stampIcon,
+    finalStampIcon,
     stripStyle,
     colorPreset,
     tierMode,
@@ -473,6 +538,7 @@ export function parsePassTemplateMeta(
 export interface ResolvedRestaurantBranding {
   stampIcon: string;
   stampEmoji: string;
+  finalStampIcon: FinalStampIconKey | null;
   colorPreset: WalletColorPreset;
   brandHex: string;
   accentHex: string;
@@ -587,6 +653,12 @@ export function resolveRestaurantBranding(params: {
     ) {
       stampIcon = "retail";
       if (!hasExplicitPreset) colorPreset = "orange";
+    } else if (combined.includes("🔥") || combined.includes("flame")) {
+      stampIcon = "flame";
+      if (!hasExplicitPreset) colorPreset = "orange";
+    } else if (combined.includes("❤️") || combined.includes("heart")) {
+      stampIcon = "heart";
+      if (!hasExplicitPreset) colorPreset = "red";
     } else if (combined.includes("🎁") || combined.includes("gift") || combined.includes("هدية")) {
       stampIcon = "gift";
     }
@@ -615,6 +687,7 @@ export function resolveRestaurantBranding(params: {
   return {
     stampIcon,
     stampEmoji: iconToEmoji(stampIcon),
+    finalStampIcon: meta.finalStampIcon,
     colorPreset,
     brandHex,
     accentHex,

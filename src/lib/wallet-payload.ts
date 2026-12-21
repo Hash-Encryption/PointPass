@@ -1,6 +1,8 @@
 import {
+  finalIconToEmoji,
   iconToEmoji,
   nearestFreeColorPreset,
+  type FinalStampIconKey,
   type StripStyle,
   type WalletColorPreset,
   type WalletTierMode,
@@ -32,6 +34,7 @@ export type WalletPassState = {
   stripUrl?: string | null | undefined;
   logoUrl?: string | null | undefined;
   stampIcon?: string | null | undefined;
+  finalStampIcon?: FinalStampIconKey | null | undefined;
   colorPreset?: WalletColorPreset | null | undefined;
   stripStyle?: StripStyle | null | undefined;
   tierMode?: WalletTierMode | null | undefined;
@@ -200,14 +203,18 @@ export function buildBaselineWalletPassPayload(state: WalletPassState): Record<s
       },
     ];
 
+    const finalEmoji = finalIconToEmoji(state.finalStampIcon);
     let progressValue: string;
     if (hasUnlockedReward) {
-      progressValue = isAr ? "🎁 المكافأة جاهزة للاستبدال!" : "🎁 REWARD UNLOCKED!";
+      const unlockedIcon = finalEmoji || emoji;
+      progressValue = isAr
+        ? `${unlockedIcon} المكافأة جاهزة للاستبدال!`
+        : `${unlockedIcon} REWARD UNLOCKED!`;
     } else {
       const earned = Array(Math.min(stamps, target)).fill(emoji);
       const unclaimedMiddleCount = Math.max(0, target - 1 - stamps);
       const middle = Array(unclaimedMiddleCount).fill("⚪");
-      progressValue = [...earned, ...middle, "🎁"].join(" ");
+      progressValue = [...earned, ...middle, finalEmoji ?? "⚪"].join(" ");
     }
 
     primaryFields = [
