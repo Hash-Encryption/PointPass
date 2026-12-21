@@ -186,6 +186,25 @@ async function walletFetch(
   return { ok: true, status: res.status, error: null, data };
 }
 
+async function recordWalletSyncOutcome(
+  db: ReturnType<typeof createServerSupabaseClient>,
+  passSerial: string,
+  result: { ok: boolean; error: string | null },
+): Promise<void> {
+  try {
+    await db
+      .from("pass_instances")
+      .update({
+        wallet_sync_status: result.ok ? "synced" : "failed",
+        wallet_sync_error: result.ok ? null : (result.error ?? "WalletWallet sync failed").slice(0, 500),
+        ...(result.ok ? { wallet_synced_at: new Date().toISOString() } : {}),
+      })
+      .eq("serial", passSerial);
+  } catch {
+    // Non-blocking: never break user-facing response if sync status column update fails
+  }
+}
+
 export function normalizePhoneNumber(raw: string | null | undefined): string | null {
   return normalizeCustomerPhoneTier(raw);
 }
@@ -1156,6 +1175,8 @@ export const updateWalletPass = createServerFn({ method: "POST" })
       );
     }
 
+    await recordWalletSyncOutcome(dbClient, state.pass_serial, result);
+
     const walletSync = {
       synced: result.ok,
       status: result.status,
@@ -1987,8 +2008,9 @@ async function pushSilentPassUpdatesForBusiness(params: {
     design_version?: number | null;
   };
   passIds?: string[];
+  onlyFailed?: boolean;
 }) {
-  const { db, business, passIds } = params;
+  const { db, business, passIds, onlyFailed } = params;
   const rawTemplateId =
     business.template_id ??
     (business.custom_domain?.startsWith("tpl_") ? business.custom_domain : null);
@@ -2013,6 +2035,9 @@ async function pushSilentPassUpdatesForBusiness(params: {
 
   if (passIds && passIds.length > 0) {
     query = query.in("id", passIds);
+  }
+  if (onlyFailed) {
+    query = query.eq("wallet_sync_status", "failed");
   }
 
   const { data: passes } = await query;
@@ -2105,7 +2130,7 @@ async function pushSilentPassUpdatesForBusiness(params: {
         tierMode: branding.tierMode,
       };
 
-      const res = await walletFetch(
+      let res = await walletFetch(
         "PUT",
         `/passes/${encodeURIComponent(pass.wallet_serial!)}`,
         buildWalletPassPayload(passState),
@@ -2117,12 +2142,13 @@ async function pushSilentPassUpdatesForBusiness(params: {
           res.error?.toLowerCase().includes("pro") ||
           res.error?.toLowerCase().includes("plan"))
       ) {
-        return walletFetch(
+        res = await walletFetch(
           "PUT",
           `/passes/${encodeURIComponent(pass.wallet_serial!)}`,
           buildBaselineWalletPassPayload(passState),
         );
       }
+      await recordWalletSyncOutcome(db, pass.serial, res);
       return res;
     }),
   );
@@ -2437,6 +2463,7 @@ export const undoCashierAction = createServerFn({ method: "POST" })
             buildBaselineWalletPassPayload(passState),
           );
         }
+        await recordWalletSyncOutcome(db, res.pass_serial, wf);
         walletSynced = wf.ok;
       }
     }
@@ -2553,18 +2580,19 @@ export const updateCashierPassOption = createServerFn({ method: "POST" })
           stripStyle: branding.stripStyle,
           tierMode: branding.tierMode,
         };
-        const wf = await walletFetch(
+        let wf = await walletFetch(
           "PUT",
           `/passes/${encodeURIComponent(res.wallet_serial)}`,
           buildWalletPassPayload(passState),
         );
         if (!wf.ok && (wf.status === 400 || wf.status === 403)) {
-          await walletFetch(
+          wf = await walletFetch(
             "PUT",
             `/passes/${encodeURIComponent(res.wallet_serial)}`,
             buildBaselineWalletPassPayload(passState),
           );
         }
+        await recordWalletSyncOutcome(db, res.pass_serial, wf);
       }
     }
 

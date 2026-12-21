@@ -113,6 +113,21 @@ const saveStepSchema = z.object({
   templateId: z.string().max(250).optional(),
 });
 
+export function canEditOnboardingBusiness(
+  biz: { owner_id?: string | null; merchant_email?: string | null },
+  user: { id: string; email?: string | null },
+): boolean {
+  if (biz.owner_id === user.id) {
+    return true;
+  }
+  return Boolean(
+    biz.owner_id === null &&
+    biz.merchant_email &&
+    user.email &&
+    biz.merchant_email.toLowerCase() === user.email.toLowerCase(),
+  );
+}
+
 export const saveOnboardingStepFn = createServerFn({ method: "POST" })
   .validator((input: unknown) => saveStepSchema.parse(input))
   .handler(async ({ data }) => {
@@ -138,13 +153,7 @@ export const saveOnboardingStepFn = createServerFn({ method: "POST" })
       throw new Error("Business not found");
     }
 
-    const isOwner =
-      biz.owner_id === user.id ||
-      Boolean(
-        biz.merchant_email &&
-        user.email &&
-        biz.merchant_email.toLowerCase() === user.email.toLowerCase(),
-      );
+    const isOwner = canEditOnboardingBusiness(biz, user);
 
     if (!isOwner) {
       throw new Error("Forbidden: you do not own this business");

@@ -2,6 +2,7 @@ import "./lib/error-capture.ts";
 
 import { consumeLastCapturedError } from "./lib/error-capture.ts";
 import { renderErrorPage } from "./lib/error-page.ts";
+import { handlePartnerApiRequest } from "./lib/partner.functions.ts";
 import { generateStampStripPng } from "./lib/strip-generator.ts";
 
 type ServerEntry = {
@@ -49,6 +50,10 @@ export default {
   async fetch(request: Request, env: unknown, ctx: unknown) {
     try {
       const url = new URL(request.url);
+      if (url.pathname.startsWith("/api/partner/")) {
+        return await handlePartnerApiRequest(request, env);
+      }
+
       if (url.pathname.startsWith("/api/strip/")) {
         const params = url.searchParams;
         const targetStamps = Number(params.get("target") || 8);

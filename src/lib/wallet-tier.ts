@@ -723,8 +723,10 @@ export function setStoredWalletTier(tier: WalletTierMode): void {
  */
 export function normalizePhoneNumber(raw: string | null | undefined): string | null {
   if (!raw) return null;
-  // 1. Convert Arabic-Indic numerals ٠-٩ to western 0-9
-  let cleaned = raw.replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)));
+  // 1. Convert Arabic-Indic (٠-٩) and Eastern Arabic-Indic (۰-۹) numerals to western 0-9
+  let cleaned = raw
+    .replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)))
+    .replace(/[۰-۹]/g, (d) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d)));
   // 2. Strip spaces, dashes, parens, dots, slashes, non-digits (preserving leading + if any)
   cleaned = cleaned.trim().replace(/[^0-9+]/g, "");
   if (!cleaned) return null;
