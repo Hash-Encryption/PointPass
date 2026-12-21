@@ -27,6 +27,7 @@ import { AuthSignIn } from "@/components/AuthSignIn";
 import { OnboardingLayout } from "@/components/onboarding/OnboardingLayout";
 import { CURATED_TEMPLATES, type CuratedTemplate } from "@/components/onboarding/LoyaltySetupStep";
 import { PassPreview } from "@/components/PassPreview";
+import { TargetStampsPicker } from "@/components/TargetStampsPicker";
 import { LocalQrCode, downloadQrCanvas } from "@/components/LocalQrCode";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -47,6 +48,7 @@ import {
   nearestFreeColorPreset,
   parsePassTemplateMeta,
   serializePassTemplateMeta,
+  syncRewardTextWithTargetStamps,
   WALLET_COLOR_PRESETS,
   type FinalStampIconKey,
   type FreeColorPresetKey,
@@ -139,7 +141,6 @@ export const Route = createFileRoute("/onboarding")({
 });
 
 type WizardStep = 1 | 2 | 3 | 4;
-const STAMP_COUNTS = [5, 6, 7, 8, 9, 10];
 const DRAFT_KEY_PREFIX = "pointpass_onboarding_draft_v1:";
 
 interface OnboardingDraft {
@@ -927,27 +928,25 @@ function OnboardingRoute() {
                     </p>
                   </div>
 
-                  {/* Target Stamps 5-10 */}
+                  {/* Target Stamps 1-30 */}
                   <div className="space-y-1.5">
                     <Label className="text-xs font-semibold text-zinc-200">
                       {ar ? "عدد الأختام المطلوبة" : "Target Stamps"}
                     </Label>
-                    <div className="grid grid-cols-6 gap-1.5">
-                      {STAMP_COUNTS.map((cnt) => (
-                        <button
-                          key={cnt}
-                          type="button"
-                          onClick={() => setTargetStamps(cnt)}
-                          className={`min-h-[44px] rounded-xl text-sm font-bold transition-all cursor-pointer ${
-                            targetStamps === cnt
-                              ? "bg-emerald-500 text-zinc-950"
-                              : "bg-zinc-950 border border-zinc-800 text-zinc-200"
-                          }`}
-                        >
-                          {cnt}
-                        </button>
-                      ))}
-                    </div>
+                    <TargetStampsPicker
+                      value={targetStamps}
+                      ar={ar}
+                      variant="dark"
+                      onChange={(next) => {
+                        setRewardEn((prev) =>
+                          syncRewardTextWithTargetStamps(prev, targetStamps, next),
+                        );
+                        setRewardAr((prev) =>
+                          syncRewardTextWithTargetStamps(prev, targetStamps, next),
+                        );
+                        setTargetStamps(next);
+                      }}
+                    />
                   </div>
 
                   {/* Apple/WhatsApp-Style Stamp Icon Picker */}

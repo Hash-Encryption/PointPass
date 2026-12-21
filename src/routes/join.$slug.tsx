@@ -11,6 +11,7 @@ import {
 } from "@/lib/wallet.functions";
 import {
   finalIconToEmoji,
+  getStampGridLayout,
   resolveRestaurantBranding,
   type FinalStampIconKey,
   type StripStyle,
@@ -632,55 +633,91 @@ function ClaimPage() {
                       </span>
                     </div>
 
-                    {/* Exact Visual Emoji Stamp Row matching Wallet pass */}
-                    <div className="grid grid-cols-4 sm:grid-cols-5 gap-2 pt-1">
-                      {Array.from({ length: targetStamps }).map((_, index) => {
-                        const isFirst = index === 0;
-                        const isLast = index === targetStamps - 1;
-
-                        if (isFirst) {
-                          return (
-                            <div
-                              key={index}
-                              className="relative flex aspect-square flex-col items-center justify-center rounded-2xl border-2 border-white bg-white/30 shadow-[0_0_20px_rgba(255,255,255,0.4)] animate-pulse"
-                            >
-                              <EmojiIcon icon={stampEmoji} size={26} />
-                              <span className="text-[8px] font-black text-white bg-black/50 px-1.5 py-0.2 rounded-full uppercase tracking-tighter mt-0.5">
-                                {ar ? "مجاناً" : "1st FREE"}
-                              </span>
+                    {/* Balanced Centered Stamp Rows matching Wallet pass */}
+                    {(() => {
+                      const layout = getStampGridLayout(targetStamps);
+                      const tileSize =
+                        layout.maxCols <= 5
+                          ? "size-12"
+                          : layout.maxCols <= 7
+                            ? "size-9"
+                            : layout.maxCols <= 8
+                              ? "size-8"
+                              : "size-7";
+                      const emojiSize =
+                        layout.maxCols <= 5 ? 24 : layout.maxCols <= 7 ? 19 : layout.maxCols <= 8 ? 16 : 14;
+                      let cursor = 0;
+                      const rows = layout.rows.map((count) => {
+                        const row = Array.from({ length: count }, (_, idx) => cursor + idx);
+                        cursor += count;
+                        return row;
+                      });
+                      return (
+                        <div className="space-y-1.5 pt-1">
+                          {rows.map((row, rowIdx) => (
+                            <div key={rowIdx} className="flex items-center justify-center gap-1.5">
+                              {row.map((index) => {
+                                const isFirst = index === 0;
+                                const isLast = index === layout.total - 1;
+                                if (isFirst) {
+                                  return (
+                                    <div
+                                      key={index}
+                                      className={`relative flex ${tileSize} shrink-0 flex-col items-center justify-center rounded-xl border-2 border-white bg-white/30 shadow-[0_0_20px_rgba(255,255,255,0.4)] animate-pulse`}
+                                    >
+                                      <EmojiIcon icon={stampEmoji} size={emojiSize} />
+                                      {layout.maxCols <= 6 && (
+                                        <span className="text-[7px] font-black text-white bg-black/50 px-1 rounded-full uppercase tracking-tighter leading-tight">
+                                          {ar ? "مجاناً" : "1st"}
+                                        </span>
+                                      )}
+                                    </div>
+                                  );
+                                }
+                                if (isLast) {
+                                  return (
+                                    <div
+                                      key={index}
+                                      className={`flex ${tileSize} shrink-0 flex-col items-center justify-center rounded-xl border-2 border-amber-300/70 bg-black/40 shadow-inner`}
+                                    >
+                                      <EmojiIcon
+                                        icon={finalStampEmoji ?? stampEmoji}
+                                        size={Math.max(12, emojiSize - 2)}
+                                        className={finalStampEmoji ? "opacity-90" : "opacity-60"}
+                                      />
+                                      {layout.maxCols <= 7 && (
+                                        <span className="text-[7px] font-bold text-amber-200 leading-none">
+                                          {layout.total}
+                                        </span>
+                                      )}
+                                    </div>
+                                  );
+                                }
+                                return (
+                                  <div
+                                    key={index}
+                                    className={`flex ${tileSize} shrink-0 flex-col items-center justify-center rounded-xl border border-white/20 bg-black/25 text-white/60 shadow-inner`}
+                                  >
+                                    <span
+                                      className="rounded-full bg-white/35"
+                                      style={{
+                                        width: Math.max(6, Math.round(emojiSize * 0.45)),
+                                        height: Math.max(6, Math.round(emojiSize * 0.45)),
+                                      }}
+                                    />
+                                    {layout.maxCols <= 7 && (
+                                      <span className="text-[7px] font-mono text-white/60 leading-none mt-0.5">
+                                        {index + 1}
+                                      </span>
+                                    )}
+                                  </div>
+                                );
+                              })}
                             </div>
-                          );
-                        }
-
-                        if (isLast) {
-                          return (
-                            <div
-                              key={index}
-                              className="flex aspect-square flex-col items-center justify-center rounded-2xl border-2 border-amber-300/70 bg-black/40 shadow-inner"
-                            >
-                              <EmojiIcon
-                                icon={finalStampEmoji ?? stampEmoji}
-                                size={22}
-                                className={finalStampEmoji ? "opacity-90" : "opacity-60"}
-                              />
-                              <span className="text-[8px] font-bold text-amber-200 mt-0.5">
-                                {targetStamps}
-                              </span>
-                            </div>
-                          );
-                        }
-
-                        return (
-                          <div
-                            key={index}
-                            className="flex aspect-square flex-col items-center justify-center rounded-2xl border border-white/20 bg-black/25 text-base text-white/60 shadow-inner"
-                          >
-                            <span>⚪</span>
-                            <span className="text-[8px] font-mono text-white/60">{index + 1}</span>
-                          </div>
-                        );
-                      })}
-                    </div>
+                          ))}
+                        </div>
+                      );
+                    })()}
                   </div>
                 )}
 
@@ -927,63 +964,96 @@ function ClaimPage() {
                     </span>
                   </div>
 
-                  <div className="grid grid-cols-4 sm:grid-cols-5 gap-2.5">
-                    {Array.from({ length: activePass.stampsRequired }).map((_, i) => {
-                      const isEarned = i < activePass.currentStamps;
-                      const isLast = i === activePass.stampsRequired - 1;
-
-                      if (isEarned) {
-                        return (
-                          <div
-                            key={i}
-                            className={`flex aspect-square flex-col items-center justify-center rounded-2xl border transition-all text-white shadow-md ${
-                              isLast ? "ring-2 ring-amber-300/80" : ""
-                            }`}
-                            style={{
-                              backgroundColor: brandHex,
-                              borderColor: brandHex,
-                            }}
-                          >
-                            <EmojiIcon
-                              icon={isLast && finalStampEmoji ? finalStampEmoji : stampEmoji}
-                              size={22}
-                            />
-                            <span className="text-[9px] font-bold text-white/90 mt-0.5">
-                              {i + 1}
-                            </span>
+                  {(() => {
+                    const layout = getStampGridLayout(activePass.stampsRequired);
+                    const tileSize =
+                      layout.maxCols <= 5
+                        ? "size-12"
+                        : layout.maxCols <= 7
+                          ? "size-9"
+                          : layout.maxCols <= 8
+                            ? "size-8"
+                            : "size-7";
+                    const emojiSize =
+                      layout.maxCols <= 5 ? 22 : layout.maxCols <= 7 ? 18 : layout.maxCols <= 8 ? 16 : 14;
+                    let cursor = 0;
+                    const rows = layout.rows.map((count) => {
+                      const row = Array.from({ length: count }, (_, idx) => cursor + idx);
+                      cursor += count;
+                      return row;
+                    });
+                    return (
+                      <div className="space-y-1.5">
+                        {rows.map((row, rowIdx) => (
+                          <div key={rowIdx} className="flex items-center justify-center gap-1.5">
+                            {row.map((i) => {
+                              const isEarned = i < activePass.currentStamps;
+                              const isLast = i === layout.total - 1;
+                              if (isEarned) {
+                                return (
+                                  <div
+                                    key={i}
+                                    className={`flex ${tileSize} shrink-0 flex-col items-center justify-center rounded-xl border transition-all text-white shadow-md ${
+                                      isLast ? "ring-2 ring-amber-300/80" : ""
+                                    }`}
+                                    style={{ backgroundColor: brandHex, borderColor: brandHex }}
+                                  >
+                                    <EmojiIcon
+                                      icon={isLast && finalStampEmoji ? finalStampEmoji : stampEmoji}
+                                      size={emojiSize}
+                                    />
+                                    {layout.maxCols <= 7 && (
+                                      <span className="text-[7px] font-bold text-white/90 leading-none">
+                                        {i + 1}
+                                      </span>
+                                    )}
+                                  </div>
+                                );
+                              }
+                              if (isLast) {
+                                return (
+                                  <div
+                                    key={i}
+                                    className={`flex ${tileSize} shrink-0 flex-col items-center justify-center rounded-xl border-2 border-amber-500/60 bg-amber-500/10`}
+                                  >
+                                    <EmojiIcon
+                                      icon={finalStampEmoji ?? stampEmoji}
+                                      size={emojiSize}
+                                      className={finalStampEmoji ? "opacity-90" : "opacity-55"}
+                                    />
+                                    {layout.maxCols <= 7 && (
+                                      <span className="text-[7px] font-bold text-amber-400 leading-none">
+                                        {layout.total}
+                                      </span>
+                                    )}
+                                  </div>
+                                );
+                              }
+                              return (
+                                <div
+                                  key={i}
+                                  className={`flex ${tileSize} shrink-0 flex-col items-center justify-center rounded-xl border border-zinc-800 bg-zinc-950/70 text-zinc-600`}
+                                >
+                                  <span
+                                    className="rounded-full bg-zinc-700"
+                                    style={{
+                                      width: Math.max(6, Math.round(emojiSize * 0.45)),
+                                      height: Math.max(6, Math.round(emojiSize * 0.45)),
+                                    }}
+                                  />
+                                  {layout.maxCols <= 7 && (
+                                    <span className="text-[7px] font-mono text-zinc-500 leading-none mt-0.5">
+                                      {i + 1}
+                                    </span>
+                                  )}
+                                </div>
+                              );
+                            })}
                           </div>
-                        );
-                      }
-
-                      if (isLast) {
-                        return (
-                          <div
-                            key={i}
-                            className="flex aspect-square flex-col items-center justify-center rounded-2xl border-2 border-amber-500/60 bg-amber-500/10"
-                          >
-                            <EmojiIcon
-                              icon={finalStampEmoji ?? stampEmoji}
-                              size={22}
-                              className={finalStampEmoji ? "opacity-90" : "opacity-55"}
-                            />
-                            <span className="text-[9px] font-bold text-amber-400 mt-0.5">
-                              {activePass.stampsRequired}
-                            </span>
-                          </div>
-                        );
-                      }
-
-                      return (
-                        <div
-                          key={i}
-                          className="flex aspect-square flex-col items-center justify-center rounded-2xl border border-zinc-800 bg-zinc-950/70 text-sm text-zinc-600"
-                        >
-                          <span>⚪</span>
-                          <span className="text-[9px] font-mono text-zinc-600">{i + 1}</span>
-                        </div>
-                      );
-                    })}
-                  </div>
+                        ))}
+                      </div>
+                    );
+                  })()}
 
                   <div className="mt-3 text-center">
                     {activePass.rewardUnlocked ? (

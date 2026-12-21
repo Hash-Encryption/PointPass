@@ -14,6 +14,7 @@ import {
   Zap,
 } from "lucide-react";
 import { PassPreview, type CardHotspot, type PassDesign } from "@/components/PassPreview";
+import { TargetStampsPicker } from "@/components/TargetStampsPicker";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -29,14 +30,13 @@ import {
   FREE_TIER_PRESETS,
   nearestFreeColorPreset,
   STRIP_STYLES,
+  syncRewardTextWithTargetStamps,
   WALLET_COLOR_PRESETS,
   type FinalStampIconKey,
   type StripStyle,
   type WalletColorPreset,
   type WalletTierMode,
 } from "@/lib/wallet-tier";
-
-const STAMP_COUNTS = [5, 6, 7, 8, 9, 10];
 
 export interface MobileCardStudioProps {
   ar: boolean;
@@ -106,10 +106,9 @@ export function MobileCardStudio({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [activeSheet]);
 
-  const effectiveBg =
-    tierMode === "free" ? WALLET_COLOR_PRESETS[colorPreset].hex : design.background;
-  const effectiveAccent =
-    tierMode === "free" ? WALLET_COLOR_PRESETS[colorPreset].accent : design.accent;
+  const presetInfo = WALLET_COLOR_PRESETS[colorPreset] ?? WALLET_COLOR_PRESETS.dark;
+  const effectiveBg = tierMode === "free" ? presetInfo.hex : design.background;
+  const effectiveAccent = tierMode === "free" ? presetInfo.accent : design.accent;
 
   const hotspotButtons: Array<{
     key: CardHotspot;
@@ -346,27 +345,31 @@ export function MobileCardStudio({
 
               {activeSheet === "stamps" && (
                 <>
-                  {/* Target Stamps 5-10 */}
+                  {/* Target Stamps 1-30 */}
                   <div className="space-y-2">
                     <Label className="text-xs font-semibold text-zinc-200">
                       {ar ? "عدد الأختام المطلوبة" : "Target Stamps"}
                     </Label>
-                    <div className="grid grid-cols-6 gap-1.5">
-                      {STAMP_COUNTS.map((cnt) => (
-                        <button
-                          key={cnt}
-                          type="button"
-                          onClick={() => onUpdateDesign({ targetStamps: cnt })}
-                          className={`min-h-[44px] rounded-xl text-sm font-bold transition-all cursor-pointer ${
-                            design.targetStamps === cnt
-                              ? "bg-emerald-500 text-zinc-950 shadow-xs"
-                              : "bg-zinc-900 border border-zinc-800 text-zinc-200"
-                          }`}
-                        >
-                          {cnt}
-                        </button>
-                      ))}
-                    </div>
+                    <TargetStampsPicker
+                      value={design.targetStamps}
+                      ar={ar}
+                      variant="dark"
+                      onChange={(next) =>
+                        onUpdateDesign({
+                          targetStamps: next,
+                          headlineEn: syncRewardTextWithTargetStamps(
+                            design.headlineEn,
+                            design.targetStamps,
+                            next,
+                          ),
+                          headline: syncRewardTextWithTargetStamps(
+                            design.headline,
+                            design.targetStamps,
+                            next,
+                          ),
+                        })
+                      }
+                    />
                   </div>
 
                   {/* Apple/WhatsApp-style Stamp Icon Picker */}

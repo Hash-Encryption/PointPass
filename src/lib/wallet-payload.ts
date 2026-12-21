@@ -1,4 +1,5 @@
 import {
+  clampTargetStamps,
   finalIconToEmoji,
   iconToEmoji,
   nearestFreeColorPreset,
@@ -118,7 +119,7 @@ export function buildBaselineWalletPassPayload(state: WalletPassState): Record<s
   const isSilent = Boolean(state.silent);
   const isPoints = state.programType === "points";
   const isCoupon = state.programType === "coupon_morph" && !state.morphed;
-  const target = Math.max(1, state.targetStamps || 8);
+  const target = clampTargetStamps(state.targetStamps, 8);
   const stamps = Math.max(0, state.stamps || 0);
   const emoji = iconToEmoji(state.stampIcon);
   const remainingCount = Math.max(0, target - stamps);
@@ -210,6 +211,10 @@ export function buildBaselineWalletPassPayload(state: WalletPassState): Record<s
       progressValue = isAr
         ? `${unlockedIcon} المكافأة جاهزة للاستبدال!`
         : `${unlockedIcon} REWARD UNLOCKED!`;
+    } else if (target > 12) {
+      const filled = Math.round((Math.min(stamps, target) / target) * 10);
+      const bar = "▰".repeat(filled) + "▱".repeat(10 - filled);
+      progressValue = `${bar} ${stamps}/${target}`;
     } else {
       const earned = Array(Math.min(stamps, target)).fill(emoji);
       const unclaimedMiddleCount = Math.max(0, target - 1 - stamps);

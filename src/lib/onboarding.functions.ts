@@ -103,7 +103,7 @@ const saveStepSchema = z.object({
     .optional(),
   offerAr: z.string().max(250).optional(),
   offerEn: z.string().max(250).optional(),
-  targetStamps: z.number().int().positive().optional(),
+  targetStamps: z.number().int().min(1).max(30).optional(),
   sarPerPoint: z.number().int().positive().optional(),
   pointsPerReward: z.number().int().positive().optional(),
   mainBranchNameAr: z.string().max(120).optional(),

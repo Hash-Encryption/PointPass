@@ -7,6 +7,7 @@ import { EmojiIcon } from "@/lib/emoji-assets";
 import {
   finalIconToEmoji,
   FREE_TIER_PRESETS,
+  getStampGridLayout,
   iconToEmoji,
   nearestFreeColorPreset,
   WALLET_COLOR_PRESETS,
@@ -80,29 +81,53 @@ function StampGrid({
   compact?: boolean | undefined;
   onSelectStamps?: ((stamps: number) => void) | undefined;
 }) {
-  // 1 row for 5-8 stamps; balanced 2 rows (e.g. 5+4 for 9, 5+5 for 10)
-  const firstRowCount = target <= 8 ? target : Math.ceil(target / 2);
-  const rows =
-    target <= 8
-      ? [Array.from({ length: target }, (_, i) => i)]
-      : [
-          Array.from({ length: firstRowCount }, (_, i) => i),
-          Array.from({ length: target - firstRowCount }, (_, i) => i + firstRowCount),
-        ];
+  const layout = getStampGridLayout(target);
+  const { maxCols } = layout;
+
+  // Build index rows from shared balanced row counts
+  let cursor = 0;
+  const rows = layout.rows.map((count) => {
+    const indices = Array.from({ length: count }, (_, idx) => cursor + idx);
+    cursor += count;
+    return indices;
+  });
 
   const finalEmoji = finalIconToEmoji(finalStampIcon);
-  const iconSize = compact ? (target <= 6 ? 22 : 19) : target <= 6 ? 24 : 21;
+  const iconSize =
+    maxCols <= 5
+      ? compact
+        ? 22
+        : 24
+      : maxCols <= 7
+        ? compact
+          ? 18
+          : 20
+        : maxCols <= 8
+          ? compact
+            ? 16
+            : 18
+          : compact
+            ? 14
+            : 16;
+  const padClass = maxCols <= 7 ? "p-1" : "p-0.5";
+  const rowGapClass =
+    maxCols <= 5
+      ? compact
+        ? "gap-2"
+        : "gap-2.5"
+      : maxCols <= 7
+        ? "gap-1.5"
+        : "gap-1";
+  const stackGapClass =
+    layout.rowCount >= 3 ? "space-y-1 py-0.5" : compact ? "space-y-1 py-0.5" : "space-y-1.5 py-1";
 
   return (
-    <div className={`${compact ? "space-y-1 py-0.5" : "space-y-1.5 py-1"} select-none`}>
+    <div className={`${stackGapClass} select-none`}>
       {rows.map((row, rowIdx) => (
-        <div
-          key={rowIdx}
-          className={`flex items-center justify-start ${compact ? "gap-1.5" : "gap-2"}`}
-        >
+        <div key={rowIdx} className={`flex items-center justify-center ${rowGapClass}`}>
           {row.map((i) => {
             const isStamped = i < current;
-            const isFinal = i === target - 1;
+            const isFinal = i === layout.total - 1;
             const displayIcon = isFinal ? (finalEmoji ?? stampIcon) : stampIcon;
             const ringClass = isFinal
               ? "ring-2 ring-amber-400/85 bg-amber-400/15"
@@ -115,13 +140,13 @@ function StampGrid({
             ) : isFinal ? (
               <EmojiIcon
                 icon={displayIcon}
-                size={iconSize - 2}
+                size={Math.max(12, iconSize - 2)}
                 className={finalEmoji ? "opacity-90" : "opacity-55"}
               />
             ) : (
               <span
                 className="block rounded-full bg-white/30"
-                style={{ width: iconSize - 4, height: iconSize - 4 }}
+                style={{ width: Math.max(10, iconSize - 4), height: Math.max(10, iconSize - 4) }}
               />
             );
 
@@ -130,7 +155,7 @@ function StampGrid({
                 <span
                   key={i}
                   title={`Stamp ${i + 1}`}
-                  className={`inline-flex items-center justify-center rounded-full p-1 transition-all ${ringClass}`}
+                  className={`inline-flex shrink-0 items-center justify-center rounded-full ${padClass} transition-all ${ringClass}`}
                 >
                   {slotContent}
                 </span>
@@ -146,7 +171,7 @@ function StampGrid({
                   onSelectStamps(i + 1);
                 }}
                 title={`Stamp ${i + 1}`}
-                className={`inline-flex items-center justify-center rounded-full p-1 transition-transform cursor-pointer hover:scale-115 active:scale-95 ${ringClass}`}
+                className={`inline-flex shrink-0 items-center justify-center rounded-full ${padClass} transition-transform cursor-pointer hover:scale-115 active:scale-95 ${ringClass}`}
               >
                 {slotContent}
               </button>

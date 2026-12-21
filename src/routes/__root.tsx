@@ -41,11 +41,20 @@ function NotFoundComponent() {
   );
 }
 
-function ErrorComponent({ error, reset }: { error: Error; reset: () => void }) {
+function ErrorComponent({
+  error,
+  info,
+  reset,
+}: {
+  error: Error;
+  info?: { componentStack?: string } | undefined;
+  reset: () => void;
+}) {
   const router = useRouter();
   useEffect(() => {
+    console.error("[PointPass ErrorBoundary]", error, info?.componentStack);
     captureAppError("SSR", error, { boundary: "tanstack_root_error_component" });
-  }, [error]);
+  }, [error, info]);
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-background px-4">

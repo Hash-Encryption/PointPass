@@ -1,5 +1,6 @@
 import {
   finalIconToEmoji,
+  getStampGridLayout,
   iconToEmoji,
   normalizeFinalStampIcon,
   type FinalStampIconKey,
@@ -21,8 +22,28 @@ export function resolveStampIcon(
   offerText?: string | null,
   brandColor?: string | null,
 ): string {
-  const combined = `${iconOrEmoji ?? ""} ${offerText ?? ""} ${brandColor ?? ""}`.toLowerCase();
+  const explicit = (iconOrEmoji ?? "").trim().toLowerCase();
+  if (explicit) {
+    if (explicit.includes("☕") || explicit.includes("coffee")) return "coffee";
+    if (explicit.includes("🍔") || explicit.includes("burger")) return "burger";
+    if (explicit.includes("🥐") || explicit.includes("bakery") || explicit.includes("croissant"))
+      return "bakery";
+    if (explicit.includes("✂") || explicit.includes("salon") || explicit.includes("scissor"))
+      return "salon";
+    if (explicit.includes("🚗") || explicit.includes("car")) return "car";
+    if (explicit.includes("🩺") || explicit.includes("clinic")) return "clinic";
+    if (explicit.includes("🏋") || explicit.includes("fitness") || explicit.includes("gym"))
+      return "fitness";
+    if (explicit.includes("💆") || explicit.includes("spa")) return "spa";
+    if (explicit.includes("💅") || explicit.includes("nail")) return "nails";
+    if (explicit.includes("🛍") || explicit.includes("retail")) return "retail";
+    if (explicit.includes("🔥") || explicit.includes("flame")) return "flame";
+    if (explicit.includes("❤") || explicit.includes("heart")) return "heart";
+    if (explicit.includes("🎁") || explicit.includes("gift")) return "gift";
+    if (explicit.includes("⭐") || explicit.includes("star")) return "star";
+  }
 
+  const combined = `${offerText ?? ""} ${brandColor ?? ""}`.toLowerCase();
   if (combined.includes("☕") || combined.includes("coffee") || combined.includes("#1a1412")) {
     return "coffee";
   }
@@ -37,7 +58,7 @@ export function resolveStampIcon(
   ) {
     return "bakery";
   }
-  if (combined.includes("✂️") || combined.includes("salon") || combined.includes("#0f172a")) {
+  if (combined.includes("✂") || combined.includes("salon") || combined.includes("#0f172a")) {
     return "salon";
   }
   if (combined.includes("🚗") || combined.includes("car") || combined.includes("#082f49")) {
@@ -78,8 +99,8 @@ interface Slot {
 }
 
 export function generateStampStripSvg(options: StripGeneratorOptions): string {
-  const width = 1080;
-  const height = 360;
+  const width = 1125;
+  const height = 369;
 
   const brand = (options.brandColor || "#121214").trim();
   const accent = (options.accentColor || "#10B981").trim();
@@ -88,62 +109,36 @@ export function generateStampStripSvg(options: StripGeneratorOptions): string {
       ? options.stripStyle
       : "pizzatown";
 
-  const target = Math.max(3, Math.min(options.targetStamps || 8, 12));
+  const layout = getStampGridLayout(options.targetStamps || 8);
+  const target = layout.total;
   const currentStamps = Math.max(0, options.stamps || 0);
   const iconKey = resolveStampIcon(options.stampIcon, null, options.brandColor);
   const iconEmoji = iconToEmoji(iconKey);
   const finalEmoji = finalIconToEmoji(normalizeFinalStampIcon(options.finalStampIcon));
   const finalRingStroke = "#F59E0B";
 
-  // Compute slot positions
+  // Dynamic centered layout matching strip-generator.ts 1:1
+  const { rowCount, rows, maxCols } = layout;
+  const maxHeightRadius = rowCount === 1 ? 56 : rowCount === 2 ? 48 : 35;
+  const maxWidthRadius = Math.floor((960 - Math.max(0, maxCols - 1) * 16) / (2 * maxCols));
+  const radius = Math.max(24, Math.min(maxHeightRadius, maxWidthRadius));
+  const colGap = Math.max(14, Math.min(34, Math.round(radius * 0.45)));
+  const rowGap = rowCount === 3 ? 22 : 34;
+  const totalHeight = rowCount * radius * 2 + (rowCount - 1) * rowGap;
+  const startY = Math.round((height - totalHeight) / 2 + radius);
+
   const slots: Slot[] = [];
-
-  if (target <= 5) {
-    // 1 single row
-    const radius = 48;
-    const cy = 180;
-    const margin = 140;
-    const usableWidth = width - margin * 2;
-    const spacing = target > 1 ? usableWidth / (target - 1) : 0;
-
-    for (let i = 0; i < target; i++) {
+  let slotIndex = 0;
+  for (let r = 0; r < rows.length; r++) {
+    const count = rows[r] ?? 0;
+    const rowWidth = count * radius * 2 + Math.max(0, count - 1) * colGap;
+    const startX = Math.round((width - rowWidth) / 2 + radius);
+    const cy = Math.round(startY + r * (radius * 2 + rowGap));
+    for (let c = 0; c < count; c++) {
       slots.push({
-        index: i,
-        cx: target === 1 ? width / 2 : Math.round(margin + i * spacing),
+        index: slotIndex++,
+        cx: Math.round(startX + c * (radius * 2 + colGap)),
         cy,
-        radius,
-      });
-    }
-  } else {
-    // 2 rows
-    const radius = 42;
-    const row1Count = Math.ceil(target / 2);
-    const row2Count = target - row1Count;
-    const row1Y = 112;
-    const row2Y = 248;
-
-    const margin1 = 150;
-    const usableWidth1 = width - margin1 * 2;
-    const spacing1 = row1Count > 1 ? usableWidth1 / (row1Count - 1) : 0;
-
-    for (let i = 0; i < row1Count; i++) {
-      slots.push({
-        index: i,
-        cx: Math.round(margin1 + i * spacing1),
-        cy: row1Y,
-        radius,
-      });
-    }
-
-    const margin2 = row2Count === row1Count ? margin1 : margin1 + spacing1 / 2;
-    const usableWidth2 = width - margin2 * 2;
-    const spacing2 = row2Count > 1 ? usableWidth2 / (row2Count - 1) : 0;
-
-    for (let j = 0; j < row2Count; j++) {
-      slots.push({
-        index: row1Count + j,
-        cx: row2Count === 1 ? width / 2 : Math.round(margin2 + j * spacing2),
-        cy: row2Y,
         radius,
       });
     }
@@ -152,12 +147,12 @@ export function generateStampStripSvg(options: StripGeneratorOptions): string {
   // Build card container markup
   let cardMarkup = "";
   if (style === "nails_white") {
-    cardMarkup = `<rect x="32" y="20" width="1016" height="320" rx="26" fill="#FFFFFF" />`;
+    cardMarkup = `<rect x="34" y="20" width="1057" height="329" rx="26" fill="#FFFFFF" />`;
   } else if (style === "linear_dark") {
-    cardMarkup = `<rect x="36" y="22" width="1008" height="316" rx="24" fill="rgba(24,24,27,0.88)" stroke="rgba(255,255,255,0.12)" stroke-width="1.5" />`;
+    cardMarkup = `<rect x="34" y="20" width="1057" height="329" rx="24" fill="rgba(24,24,27,0.88)" stroke="rgba(255,255,255,0.12)" stroke-width="1.5" />`;
   } else {
     // pizzatown
-    cardMarkup = `<rect x="30" y="18" width="1020" height="324" rx="24" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="1.5" />`;
+    cardMarkup = `<rect x="34" y="20" width="1057" height="329" rx="24" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="1.5" />`;
   }
 
   // Build slots markup
@@ -166,7 +161,7 @@ export function generateStampStripSvg(options: StripGeneratorOptions): string {
       const isStamped = slot.index < currentStamps;
       const isFinal = slot.index === target - 1;
       const displayEmoji = isFinal ? (finalEmoji ?? iconEmoji) : iconEmoji;
-      const fontSize = Math.round(slot.radius * 0.95);
+      const fontSize = Math.round(slot.radius * 0.92);
       const finalRing = isFinal ? ` stroke="${finalRingStroke}" stroke-width="3.5"` : "";
 
       if (style === "pizzatown") {

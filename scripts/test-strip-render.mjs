@@ -1,94 +1,80 @@
 import assert from "node:assert/strict";
-import fs from "node:fs";
 import { generateStampStripPng } from "../src/lib/strip-generator.ts";
-import server from "../src/server.ts";
+import { generateStampStripSvg } from "../src/lib/strip-svg.ts";
 
-function verifyPngBuffer(buf, label) {
+function verifyPngBuffer(buf, label, expectedWidth = 1125, expectedHeight = 369) {
   assert.ok(buf instanceof Buffer || buf instanceof Uint8Array, `${label}: must be Buffer`);
   assert.ok(buf.length > 1000, `${label}: size must be > 1000 bytes`);
   assert.equal(buf[0], 0x89, `${label}: PNG magic byte 0`);
   assert.equal(buf[1], 0x50, `${label}: PNG magic byte 1 (P)`);
   assert.equal(buf[2], 0x4e, `${label}: PNG magic byte 2 (N)`);
   assert.equal(buf[3], 0x47, `${label}: PNG magic byte 3 (G)`);
+  const view = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+  const w = view.getUint32(16, false);
+  const h = view.getUint32(20, false);
+  assert.equal(w, expectedWidth, `${label}: PNG width must be ${expectedWidth}`);
+  assert.equal(h, expectedHeight, `${label}: PNG height must be ${expectedHeight}`);
 }
 
-// 1. Pizzatown Style (🍔 Burger, 5 stamps target, 2 stamped)
-const pizzatownBuf = generateStampStripPng({
-  targetStamps: 5,
-  stamps: 2,
-  brandColor: "#18181B",
-  accentColor: "#EF4444",
-  stampIcon: "🍔",
-  stripStyle: "pizzatown",
-});
-verifyPngBuffer(pizzatownBuf, "Pizzatown");
-fs.writeFileSync("sample-pizzatown.png", pizzatownBuf);
-console.log("Verified Pizzatown strip style (size:", pizzatownBuf.length, "bytes)");
+const stripCases = [
+  { target: 1, stamps: 0, style: "pizzatown", icon: "☕", final: null },
+  { target: 1, stamps: 1, style: "pizzatown", icon: "☕", final: "crown" },
+  { target: 5, stamps: 2, style: "pizzatown", icon: "🍔", final: null },
+  { target: 7, stamps: 3, style: "linear_dark", icon: "☕", final: "sparkles" },
+  { target: 10, stamps: 5, style: "nails_white", icon: "✂️", final: "gift" },
+  { target: 13, stamps: 6, style: "pizzatown", icon: "🚗", final: null },
+  { target: 17, stamps: 9, style: "linear_dark", icon: "🔥", final: "trophy" },
+  { target: 19, stamps: 10, style: "nails_white", icon: "❤️", final: null },
+  { target: 23, stamps: 12, style: "pizzatown", icon: "🏋️", final: "party" },
+  { target: 30, stamps: 15, style: "linear_dark", icon: "⭐", final: null },
+  { target: 30, stamps: 30, style: "pizzatown", icon: "⭐", final: "crown" },
+];
 
-// 2. Nails White Style (✂️ Salon, 6 stamps target, 3 stamped)
-const nailsWhiteBuf = generateStampStripPng({
-  targetStamps: 6,
-  stamps: 3,
-  brandColor: "#0F172A",
-  accentColor: "#8B5CF6",
-  stampIcon: "✂️",
-  stripStyle: "nails_white",
-});
-verifyPngBuffer(nailsWhiteBuf, "Nails White");
-fs.writeFileSync("sample-nails-white.png", nailsWhiteBuf);
-console.log("Verified Nails White strip style (size:", nailsWhiteBuf.length, "bytes)");
+for (const c of stripCases) {
+  const png = generateStampStripPng({
+    targetStamps: c.target,
+    stamps: c.stamps,
+    brandColor: "#18181B",
+    accentColor: "#10B981",
+    stampIcon: c.icon,
+    finalStampIcon: c.final,
+    stripStyle: c.style,
+  });
+  verifyPngBuffer(png, `${c.style} ${c.stamps}/${c.target}`);
 
-// 3. Linear Dark Style (☕ Coffee, 7 stamps target, 4 stamped)
-const linearDarkBuf = generateStampStripPng({
-  targetStamps: 7,
-  stamps: 4,
-  brandColor: "#1A1412",
-  accentColor: "#D97706",
-  stampIcon: "☕",
-  stripStyle: "linear_dark",
-});
-verifyPngBuffer(linearDarkBuf, "Linear Dark");
-fs.writeFileSync("sample-linear-dark.png", linearDarkBuf);
-console.log("Verified Linear Dark strip style (size:", linearDarkBuf.length, "bytes)");
+  const svg = generateStampStripSvg({
+    targetStamps: c.target,
+    stamps: c.stamps,
+    brandColor: "#18181B",
+    accentColor: "#10B981",
+    stampIcon: c.icon,
+    finalStampIcon: c.final,
+    stripStyle: c.style,
+  });
+  assert.ok(svg.includes('width="1125" height="369"'), `SVG size for ${c.target}`);
+  const circleCount = (svg.match(/<circle /g) || []).length;
+  assert.equal(circleCount, c.target, `SVG must render exactly ${c.target} circles`);
+}
 
-// 4. Reward Unlocked (☕, 7 of 7 stamps reached)
-const rewardBuf = generateStampStripPng({
-  targetStamps: 7,
-  stamps: 7,
-  brandColor: "#1A1412",
-  accentColor: "#D97706",
-  stampIcon: "☕",
-  stripStyle: "pizzatown",
-});
-verifyPngBuffer(rewardBuf, "Reward Unlocked");
-fs.writeFileSync("sample-reward-unlocked.png", rewardBuf);
-console.log("Verified Reward Unlocked state (size:", rewardBuf.length, "bytes)");
+console.log(`Verified ${stripCases.length} strip PNG + SVG cases (1-30 stamps, 1125x369).`);
 
-// 5. Test HTTP server endpoint in src/server.ts with style param
-const req = new Request(
-  "https://pointpass.me/api/strip/bayroast.png?stamps=3&target=7&brand=%231A1412&accent=%23D97706&icon=%E2%98%95&style=nails_white",
-);
-const res = await server.fetch(req, {}, {});
-assert.equal(res.status, 200, "Server route must return 200 OK");
-assert.equal(res.headers.get("Content-Type"), "image/png", "Content-Type must be image/png");
-const resBytes = new Uint8Array(await res.arrayBuffer());
-verifyPngBuffer(resBytes, "Server HTTP Endpoint");
-console.log(
-  "Verified /api/strip/ HTTP endpoint: 200 OK, Content-Type: image/png, PNG header valid!",
-);
-
-// Cleanup temporary files
-[
-  "sample-coffee.png",
-  "sample-burger.png",
-  "sample-blank.png",
-  "sample-pizzatown.png",
-  "sample-nails-white.png",
-  "sample-linear-dark.png",
-  "sample-reward-unlocked.png",
-].forEach((f) => {
-  if (fs.existsSync(f)) {
-    fs.unlinkSync(f);
+// Optional HTTP check when cloudflare:workers is resolvable (skipped gracefully in bare Node)
+try {
+  const mod = await import("../src/server.ts");
+  const server = mod.default;
+  const req = new Request(
+    "https://pointpass.me/api/strip/bayroast.png?stamps=6&target=13&brand=%231A1412&accent=%23D97706&icon=%E2%98%95&style=nails_white&final=crown",
+  );
+  const res = await server.fetch(req, {}, {});
+  assert.equal(res.status, 200, "Server route must return 200 OK");
+  assert.equal(res.headers.get("Content-Type"), "image/png", "Content-Type must be image/png");
+  const resBytes = new Uint8Array(await res.arrayBuffer());
+  verifyPngBuffer(resBytes, "Server HTTP Endpoint 13 stamps");
+  console.log("Verified /api/strip/ HTTP endpoint: 200 OK, 1125x369 PNG.");
+} catch (err) {
+  if (err && typeof err === "object" && "code" in err && err.code === "ERR_UNSUPPORTED_ESM_URL_SCHEME") {
+    console.log("Skipped src/server.ts HTTP test in bare Node (cloudflare:workers runtime-only module).");
+  } else {
+    throw err;
   }
-});
-console.log("Cleaned up all temporary sample images.");
+}

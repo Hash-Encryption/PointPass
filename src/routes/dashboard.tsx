@@ -15,6 +15,7 @@ import { PlanBillingPanel } from "@/components/dashboard/PlanBillingPanel";
 import { CashiersPinModal, RecoverCustomerPassModal } from "@/components/dashboard/OwnerModals";
 import { MobileCardStudio } from "@/components/dashboard/MobileCardStudio";
 import { PassPreview, type PassDesign } from "@/components/PassPreview";
+import { TargetStampsPicker } from "@/components/TargetStampsPicker";
 import {
   BILINGUAL_REWARD_PRESETS,
   EmojiIcon,
@@ -43,6 +44,7 @@ import {
   setStoredWalletTier,
   STAMP_ICONS,
   STRIP_STYLES,
+  syncRewardTextWithTargetStamps,
   WALLET_COLOR_PRESETS,
   type FinalStampIconKey,
   type StripStyle,
@@ -50,8 +52,6 @@ import {
   type WalletTierMode,
 } from "@/lib/wallet-tier";
 import { CURATED_TEMPLATES, type CuratedTemplate } from "@/components/onboarding/LoyaltySetupStep";
-
-const STAMP_COUNTS = [5, 6, 7, 8, 9, 10];
 import {
   publishOfferVersionUpdate,
   sendWalletPush,
@@ -338,8 +338,8 @@ function MerchantDashboard() {
     );
 
     setDesign({
-      businessName: business.name_ar,
-      businessNameEn: business.name_en,
+      businessName: business.name_ar ?? "",
+      businessNameEn: business.name_en ?? "",
       logoUrl: business.logo_url,
       background: resolved.brandHex,
       accent: resolved.accentHex,
@@ -530,9 +530,48 @@ function MerchantDashboard() {
   const isRuleEdit = Boolean(
     business &&
     (design.targetStamps !== (business.target_stamps ?? 8) ||
-      design.headlineEn.trim() !== (business.offer_en ?? "").trim() ||
-      design.headline.trim() !== (business.offer_ar ?? "").trim()),
+      (design.headlineEn ?? "").trim() !== (business.offer_en ?? "").trim() ||
+      (design.headline ?? "").trim() !== (business.offer_ar ?? "").trim()),
   );
+
+  const hasUnsavedChanges = useMemo(() => {
+    if (!business) return false;
+    const resolved = resolveRestaurantBranding({
+      brandColor: business.brand_color,
+      accentColor: business.accent_color,
+      templateId: business.template_id,
+      offerEn: business.offer_en,
+      offerAr: business.offer_ar,
+      nameEn: business.name_en,
+      nameAr: business.name_ar,
+    });
+    return (
+      isRuleEdit ||
+      Boolean(logoFile) ||
+      design.logoUrl !== business.logo_url ||
+      (design.businessName ?? "").trim() !== (business.name_ar ?? "").trim() ||
+      (design.businessNameEn ?? "").trim() !== (business.name_en ?? "").trim() ||
+      stampIcon !== resolved.stampEmoji ||
+      finalStampIcon !== resolved.finalStampIcon ||
+      colorPreset !== resolved.colorPreset ||
+      stripStyle !== resolved.stripStyle ||
+      effectiveTierMode !== resolved.tierMode ||
+      (effectiveTierMode === "pro" && design.background !== resolved.brandHex)
+    );
+  }, [
+    business,
+    isRuleEdit,
+    logoFile,
+    design.logoUrl,
+    design.businessName,
+    design.businessNameEn,
+    design.background,
+    stampIcon,
+    finalStampIcon,
+    colorPreset,
+    stripStyle,
+    effectiveTierMode,
+  ]);
 
   async function resolveDesignAssets() {
     if (!business) return null;
@@ -865,45 +904,6 @@ function MerchantDashboard() {
   ) {
     return <Navigate to="/onboarding" replace />;
   }
-
-  const hasUnsavedChanges = useMemo(() => {
-    if (!business) return false;
-    const resolved = resolveRestaurantBranding({
-      brandColor: business.brand_color,
-      accentColor: business.accent_color,
-      templateId: business.template_id,
-      offerEn: business.offer_en,
-      offerAr: business.offer_ar,
-      nameEn: business.name_en,
-      nameAr: business.name_ar,
-    });
-    return (
-      isRuleEdit ||
-      Boolean(logoFile) ||
-      design.logoUrl !== business.logo_url ||
-      design.businessName.trim() !== business.name_ar.trim() ||
-      design.businessNameEn.trim() !== business.name_en.trim() ||
-      stampIcon !== resolved.stampEmoji ||
-      finalStampIcon !== resolved.finalStampIcon ||
-      colorPreset !== resolved.colorPreset ||
-      stripStyle !== resolved.stripStyle ||
-      effectiveTierMode !== resolved.tierMode ||
-      (effectiveTierMode === "pro" && design.background !== resolved.brandHex)
-    );
-  }, [
-    business,
-    isRuleEdit,
-    logoFile,
-    design.logoUrl,
-    design.businessName,
-    design.businessNameEn,
-    design.background,
-    stampIcon,
-    finalStampIcon,
-    colorPreset,
-    stripStyle,
-    effectiveTierMode,
-  ]);
 
   return (
     <div className="min-h-[100dvh]" dir={ar ? "rtl" : "ltr"}>
@@ -1547,27 +1547,32 @@ function MerchantDashboard() {
                     <div className="space-y-4">
                       {/* Compact 2-Column Row: Target Stamps + Stamp Icon */}
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 bg-muted/40 p-3.5 rounded-2xl border border-border">
-                        {/* Target Stamps */}
+                        {/* Target Stamps 1-30 */}
                         <div className="space-y-1.5">
                           <Label className="text-xs font-semibold">
                             {ar ? "عدد الأختام المطلوبة" : "Target Stamps"}
                           </Label>
-                          <div className="flex gap-1.5">
-                            {STAMP_COUNTS.map((cnt) => (
-                              <button
-                                type="button"
-                                key={cnt}
-                                onClick={() => setDesign({ ...design, targetStamps: cnt })}
-                                className={`flex-1 h-9 rounded-xl font-bold text-xs transition-all flex items-center justify-center ${
-                                  design.targetStamps === cnt
-                                    ? "bg-primary text-primary-foreground shadow-xs font-black scale-105"
-                                    : "bg-background border border-border text-foreground hover:border-border/80"
-                                }`}
-                              >
-                                {cnt}
-                              </button>
-                            ))}
-                          </div>
+                          <TargetStampsPicker
+                            value={design.targetStamps}
+                            ar={ar}
+                            variant="surface"
+                            onChange={(next) =>
+                              setDesign((prev) => ({
+                                ...prev,
+                                targetStamps: next,
+                                headlineEn: syncRewardTextWithTargetStamps(
+                                  prev.headlineEn,
+                                  prev.targetStamps,
+                                  next,
+                                ),
+                                headline: syncRewardTextWithTargetStamps(
+                                  prev.headline,
+                                  prev.targetStamps,
+                                  next,
+                                ),
+                              }))
+                            }
+                          />
                         </div>
 
                         {/* Stamp Icon */}
@@ -1991,11 +1996,11 @@ function MerchantDashboard() {
                       headline: ar ? design.headline : design.headlineEn,
                       background:
                         effectiveTierMode === "free"
-                          ? WALLET_COLOR_PRESETS[colorPreset].hex
+                          ? (WALLET_COLOR_PRESETS[colorPreset] ?? WALLET_COLOR_PRESETS.dark).hex
                           : design.background,
                       accent:
                         effectiveTierMode === "free"
-                          ? WALLET_COLOR_PRESETS[colorPreset].accent
+                          ? (WALLET_COLOR_PRESETS[colorPreset] ?? WALLET_COLOR_PRESETS.dark).accent
                           : design.accent,
                       stampIcon,
                       finalStampIcon,

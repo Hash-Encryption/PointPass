@@ -7,11 +7,13 @@ import {
 } from "../src/lib/wallet-payload.ts";
 import {
   FREE_TIER_PRESETS,
+  getStampGridLayout,
   iconToEmoji,
   nearestFreeColorPreset,
   parsePassTemplateMeta,
   resolveRestaurantBranding,
   serializePassTemplateMeta,
+  syncRewardTextWithTargetStamps,
 } from "../src/lib/wallet-tier.ts";
 
 const payload = buildWalletPassPayload({
@@ -385,5 +387,101 @@ assert.ok(
   scanSource.includes("Action recorded, but wallet sync is unavailable"),
   "Scan flow must warn when a recorded action fails wallet sync",
 );
+
+// Shared balanced centered stamp grid layout tests (1-30)
+const expectedLayouts = [
+  [1, 1, [1], 1],
+  [5, 1, [5], 5],
+  [7, 2, [4, 3], 4],
+  [10, 2, [5, 5], 5],
+  [11, 2, [6, 5], 6],
+  [13, 2, [7, 6], 7],
+  [16, 2, [8, 8], 8],
+  [17, 3, [6, 6, 5], 6],
+  [19, 3, [7, 6, 6], 7],
+  [23, 3, [8, 8, 7], 8],
+  [29, 3, [10, 10, 9], 10],
+  [30, 3, [10, 10, 10], 10],
+];
+for (const [total, rowCount, rows, maxCols] of expectedLayouts) {
+  const layout = getStampGridLayout(total);
+  assert.equal(layout.total, total, `layout.total for ${total}`);
+  assert.equal(layout.rowCount, rowCount, `layout.rowCount for ${total}`);
+  assert.deepEqual(layout.rows, rows, `layout.rows for ${total}`);
+  assert.equal(layout.maxCols, maxCols, `layout.maxCols for ${total}`);
+  assert.equal(
+    layout.rows.reduce((a, b) => a + b, 0),
+    total,
+    `layout sum for ${total}`,
+  );
+}
+
+// Reward text sync with targetStamps (EN + AR + non-numeric untouched)
+assert.equal(syncRewardTextWithTargetStamps("Buy 9, get 1 free", 9, 13), "Buy 13, get 1 free");
+assert.equal(
+  syncRewardTextWithTargetStamps("Special reward after 8 visits", 8, 20),
+  "Special reward after 20 visits",
+);
+assert.equal(
+  syncRewardTextWithTargetStamps("اشترِ ٩ واحصل على واحدة مجاناً", 9, 13),
+  "اشترِ ١٣ واحصل على واحدة مجاناً",
+);
+assert.equal(syncRewardTextWithTargetStamps("Free Drink", 8, 15), "Free Drink");
+assert.equal(syncRewardTextWithTargetStamps("مشروب مجاني", 8, 15), "مشروب مجاني");
+
+// Wallet text fallback: <=12 keeps emoji rows, >12 uses compact 10-segment bar + current/target
+const twelvePass = buildBaselineWalletPassPayload({
+  serial: "pass-12",
+  businessName: "Cafe",
+  offer: "Free Drink",
+  programType: "stamp",
+  stamps: 2,
+  points: 0,
+  morphed: false,
+  targetStamps: 12,
+  stampIcon: "☕",
+});
+assert.equal(twelvePass.primaryFields[0].value, "☕ ☕ ⚪ ⚪ ⚪ ⚪ ⚪ ⚪ ⚪ ⚪ ⚪ ⚪");
+
+for (const [target, stamps, expectedBar] of [
+  [13, 6, "▰▰▰▰▰▱▱▱▱▱ 6/13"],
+  [17, 0, "▱▱▱▱▱▱▱▱▱▱ 0/17"],
+  [23, 12, "▰▰▰▰▰▱▱▱▱▱ 12/23"],
+  [30, 15, "▰▰▰▰▰▱▱▱▱▱ 15/30"],
+]) {
+  const longPass = buildBaselineWalletPassPayload({
+    serial: `pass-${target}`,
+    businessName: "Gym",
+    offer: "Free Session",
+    programType: "stamp",
+    stamps,
+    points: 0,
+    morphed: false,
+    targetStamps: target,
+    stampIcon: "🏋️",
+  });
+  assert.equal(
+    longPass.primaryFields[0].value,
+    expectedBar,
+    `progress bar for ${stamps}/${target}`,
+  );
+}
+
+// Unlocked state for min (1) and max (30)
+for (const edgeTarget of [1, 30]) {
+  const unlockedEdge = buildBaselineWalletPassPayload({
+    serial: `pass-unlocked-${edgeTarget}`,
+    businessName: "Shop",
+    offer: "Free Reward",
+    programType: "stamp",
+    stamps: edgeTarget,
+    points: 0,
+    morphed: false,
+    targetStamps: edgeTarget,
+    stampIcon: "⭐",
+  });
+  assert.equal(unlockedEdge.primaryFields[0].value, "⭐ REWARD UNLOCKED!");
+  assert.equal(unlockedEdge.secondaryFields[0].value, "0 left");
+}
 
 console.log("All wallet payload and metadata tests passed successfully!");

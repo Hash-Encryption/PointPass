@@ -180,8 +180,14 @@ export function OwnerOverview({
       return {
         ...design,
         headline: ar ? design.headline : design.headlineEn,
-        background: tierMode === "free" ? WALLET_COLOR_PRESETS[colorPreset].hex : design.background,
-        accent: tierMode === "free" ? WALLET_COLOR_PRESETS[colorPreset].accent : design.accent,
+        background:
+          tierMode === "free"
+            ? (WALLET_COLOR_PRESETS[colorPreset] ?? WALLET_COLOR_PRESETS.dark).hex
+            : design.background,
+        accent:
+          tierMode === "free"
+            ? (WALLET_COLOR_PRESETS[colorPreset] ?? WALLET_COLOR_PRESETS.dark).accent
+            : design.accent,
         stampIcon,
         finalStampIcon,
         stripStyle,
@@ -196,11 +202,11 @@ export function OwnerOverview({
       logoUrl: business.logo_url ?? null,
       background:
         tierMode === "free"
-          ? WALLET_COLOR_PRESETS[colorPreset].hex
+          ? (WALLET_COLOR_PRESETS[colorPreset] ?? WALLET_COLOR_PRESETS.dark).hex
           : business.brand_color || "#121214",
       accent:
         tierMode === "free"
-          ? WALLET_COLOR_PRESETS[colorPreset].accent
+          ? (WALLET_COLOR_PRESETS[colorPreset] ?? WALLET_COLOR_PRESETS.dark).accent
           : business.accent_color || "#10B981",
       headline: (ar ? business.offer_ar : business.offer_en) || "مكافأة مجانية",
       headlineEn: business.offer_en || "Special Reward",

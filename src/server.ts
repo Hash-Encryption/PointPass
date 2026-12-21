@@ -3,6 +3,7 @@ import "./lib/error-capture.ts";
 import { consumeLastCapturedError } from "./lib/error-capture.ts";
 import { renderErrorPage } from "./lib/error-page.ts";
 import { handlePartnerApiRequest } from "./lib/partner.functions.ts";
+import { clampTargetStamps } from "./lib/wallet-tier.ts";
 import { generateStampStripPng } from "./lib/strip-generator.ts";
 
 type ServerEntry = {
@@ -56,7 +57,7 @@ export default {
 
       if (url.pathname.startsWith("/api/strip/")) {
         const params = url.searchParams;
-        const targetStamps = Number(params.get("target") || 8);
+        const targetStamps = clampTargetStamps(Number(params.get("target") || 8));
         const stamps = Number(params.get("stamps") || 0);
         const brandColor = params.get("brand") || undefined;
         const accentColor = params.get("accent") || undefined;

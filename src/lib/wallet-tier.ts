@@ -1,3 +1,96 @@
+export const MIN_TARGET_STAMPS = 1;
+export const MAX_TARGET_STAMPS = 30;
+
+export function clampTargetStamps(n: number | null | undefined, fallback = 8): number {
+  if (typeof n !== "number" || !Number.isFinite(n)) return fallback;
+  return Math.max(MIN_TARGET_STAMPS, Math.min(MAX_TARGET_STAMPS, Math.round(n)));
+}
+
+export interface StampGridLayout {
+  total: number;
+  rowCount: 1 | 2 | 3;
+  rows: number[];
+  maxCols: number;
+}
+
+/**
+ * Balanced centered row-distribution for 1-30 stamps:
+ * - 1-5   -> 1 row
+ * - 6-16  -> 2 rows (e.g. 7 -> [4, 3], 11 -> [6, 5], 13 -> [7, 6])
+ * - 17-30 -> 3 rows (e.g. 17 -> [6, 6, 5], 19 -> [7, 6, 6], 23 -> [8, 8, 7], 30 -> [10, 10, 10])
+ */
+export function getStampGridLayout(total: number): StampGridLayout {
+  const n = clampTargetStamps(total);
+  const rowCount: 1 | 2 | 3 = n <= 5 ? 1 : n <= 16 ? 2 : 3;
+  const base = Math.floor(n / rowCount);
+  const remainder = n % rowCount;
+  const rows = Array.from({ length: rowCount }, (_, r) => base + (r < remainder ? 1 : 0));
+  return {
+    total: n,
+    rowCount,
+    rows,
+    maxCols: rows[0] ?? 1,
+  };
+}
+
+const ARABIC_INDIC_DIGITS = "٠١٢٣٤٥٦٧٨٩";
+
+function toArabicIndicDigits(n: number): string {
+  return String(n).replace(/\d/g, (d) => ARABIC_INDIC_DIGITS[Number(d)] ?? d);
+}
+
+/**
+ * Updates numeric count phrases inside default/preset reward text when targetStamps changes,
+ * preserving Arabic-Indic numerals when originally used and leaving non-numeric rewards untouched.
+ */
+export function syncRewardTextWithTargetStamps(
+  text: string,
+  prevTarget: number,
+  nextTarget: number,
+): string {
+  if (!text.trim() || prevTarget === nextTarget) return text;
+  const prevEn = String(prevTarget);
+  const prevAr = toArabicIndicDigits(prevTarget);
+  const nextEn = String(nextTarget);
+  const nextAr = toArabicIndicDigits(nextTarget);
+
+  const patterns: Array<[RegExp, (match: string, prefix: string, num: string, suffix: string) => string]> = [
+    [
+      /(buy\s+)(\d+)(\s*,?\s*get)/i,
+      (_m, p, _num, s) => `${p}${nextEn}${s}`,
+    ],
+    [
+      /(after\s+)(\d+)(\s+(?:visits?|stamps?))/i,
+      (_m, p, _num, s) => `${p}${nextEn}${s}`,
+    ],
+    [
+      /(\b)(\d+)(\s+stamps?\b)/i,
+      (_m, p, _num, s) => `${p}${nextEn}${s}`,
+    ],
+    [
+      /(اشترِ?\s+)([0-9٠-٩]+)(\s+)/,
+      (_m, p, num, s) => `${p}${/[٠-٩]/.test(num) ? nextAr : nextEn}${s}`,
+    ],
+    [
+      /(بعد\s+)([0-9٠-٩]+)(\s+(?:زيارة|زيارات|ختم|أختام))/,
+      (_m, p, num, s) => `${p}${/[٠-٩]/.test(num) ? nextAr : nextEn}${s}`,
+    ],
+    [
+      /(^|\s)([0-9٠-٩]+)(\s+(?:أختام|ختم))/,
+      (_m, p, num, s) => `${p}${/[٠-٩]/.test(num) ? nextAr : nextEn}${s}`,
+    ],
+  ];
+
+  let out = text;
+  for (const [regex, replacer] of patterns) {
+    out = out.replace(regex, (match, prefix: string, num: string, suffix: string) => {
+      if (num !== prevEn && num !== prevAr) return match;
+      return replacer(match, prefix, num, suffix);
+    });
+  }
+  return out;
+}
+
 export type WalletTierMode = "free" | "pro";
 export type StripStyle = "pizzatown" | "nails_white" | "linear_dark";
 export type WalletColorPreset = "dark" | "blue" | "green" | "red" | "purple" | "orange";
