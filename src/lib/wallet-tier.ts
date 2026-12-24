@@ -241,26 +241,44 @@ function parseHexRgb(hex?: string | null): [number, number, number] | null {
   ];
 }
 
-/** Maps any custom Pro #hex color to the nearest canonical Free Tier colorPreset via RGB distance. */
-export function nearestFreeColorPreset(hex?: string | null): WalletColorPreset {
+/** Detects canonical Free Tier colorPreset hue from a #hex color, returning null for dark/achromatic neutrals. */
+export function detectPresetFromHex(hex?: string | null): WalletColorPreset | null {
   const rgb = parseHexRgb(hex);
-  if (!rgb) return "dark";
+  if (!rgb) return null;
 
-  let bestPreset: WalletColorPreset = "dark";
-  let bestDist = Number.POSITIVE_INFINITY;
+  const r = rgb[0] / 255;
+  const g = rgb[1] / 255;
+  const b = rgb[2] / 255;
 
-  for (const [preset, presetHex] of Object.entries(FREE_TIER_PRESETS) as Array<
-    [WalletColorPreset, string]
-  >) {
-    const target = parseHexRgb(presetHex)!;
-    const dist = (rgb[0] - target[0]) ** 2 + (rgb[1] - target[1]) ** 2 + (rgb[2] - target[2]) ** 2;
-    if (dist < bestDist) {
-      bestDist = dist;
-      bestPreset = preset;
-    }
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const l = (max + min) / 2;
+  const d = max - min;
+
+  // Very dark or achromatic colors map to dark
+  if (l < 0.12 || d < 0.1) return null;
+
+  let h = 0;
+  if (max === r) {
+    h = ((g - b) / d) % 6;
+  } else if (max === g) {
+    h = (b - r) / d + 2;
+  } else {
+    h = (r - g) / d + 4;
   }
+  h = Math.round(h * 60);
+  if (h < 0) h += 360;
 
-  return bestPreset;
+  if (h >= 15 && h < 55) return "orange";
+  if (h >= 55 && h < 170) return "green";
+  if (h >= 170 && h < 255) return "blue";
+  if (h >= 255 && h < 330) return "purple";
+  return "red";
+}
+
+/** Maps any custom Pro #hex color to the nearest canonical Free Tier colorPreset via HSL hue. */
+export function nearestFreeColorPreset(hex?: string | null): WalletColorPreset {
+  return detectPresetFromHex(hex) ?? "dark";
 }
 
 export const STRIP_STYLES: Array<{

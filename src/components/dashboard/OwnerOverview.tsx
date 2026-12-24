@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useEffect, useState, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { format } from "date-fns";
 import { arSA, enUS } from "date-fns/locale";
@@ -23,7 +23,6 @@ import {
   Stamp,
 } from "lucide-react";
 import {
-  WALLET_COLOR_PRESETS,
   type FinalStampIconKey,
   type StripStyle,
   type WalletColorPreset,
@@ -86,6 +85,11 @@ export function OwnerOverview({
   const [canvasInstance, setCanvasInstance] = useState<HTMLCanvasElement | null>(null);
   const [statsExpanded, setStatsExpanded] = useState(false);
   const [legacyExpanded, setLegacyExpanded] = useState(false);
+  const [previewTier, setPreviewTier] = useState<WalletTierMode>(tierMode);
+
+  useEffect(() => {
+    setPreviewTier(tierMode);
+  }, [tierMode]);
 
   const joinUrl =
     typeof window !== "undefined"
@@ -179,19 +183,14 @@ export function OwnerOverview({
     if (design) {
       return {
         ...design,
-        headline: ar ? design.headline : design.headlineEn,
-        background:
-          tierMode === "free"
-            ? (WALLET_COLOR_PRESETS[colorPreset] ?? WALLET_COLOR_PRESETS.dark).hex
-            : design.background,
-        accent:
-          tierMode === "free"
-            ? (WALLET_COLOR_PRESETS[colorPreset] ?? WALLET_COLOR_PRESETS.dark).accent
-            : design.accent,
+        headline: design.headline,
+        headlineEn: design.headlineEn,
+        background: design.background || business.brand_color || "#121214",
+        accent: design.accent || business.accent_color || "#10B981",
         stampIcon,
         finalStampIcon,
         stripStyle,
-        tierMode,
+        tierMode: previewTier,
         colorPreset,
         progress: design.progress || 1,
       };
@@ -200,15 +199,9 @@ export function OwnerOverview({
       businessName: business.name_ar,
       businessNameEn: business.name_en,
       logoUrl: business.logo_url ?? null,
-      background:
-        tierMode === "free"
-          ? (WALLET_COLOR_PRESETS[colorPreset] ?? WALLET_COLOR_PRESETS.dark).hex
-          : business.brand_color || "#121214",
-      accent:
-        tierMode === "free"
-          ? (WALLET_COLOR_PRESETS[colorPreset] ?? WALLET_COLOR_PRESETS.dark).accent
-          : business.accent_color || "#10B981",
-      headline: (ar ? business.offer_ar : business.offer_en) || "مكافأة مجانية",
+      background: business.brand_color || "#121214",
+      accent: business.accent_color || "#10B981",
+      headline: business.offer_ar || "مكافأة مجانية",
       headlineEn: business.offer_en || "Special Reward",
       subline: ar ? "مكافأتك الجاية على بُعد زيارة" : "Thanks for your loyalty",
       sublineEn: "Thanks for your loyalty",
@@ -220,10 +213,10 @@ export function OwnerOverview({
       stampIcon,
       finalStampIcon,
       stripStyle,
-      tierMode,
+      tierMode: previewTier,
       colorPreset,
     };
-  }, [design, business, ar, tierMode, colorPreset, stripStyle, stampIcon, finalStampIcon]);
+  }, [design, business, ar, previewTier, colorPreset, stripStyle, stampIcon, finalStampIcon]);
 
   const redemptionRatePercent = analytics?.summary.redemptionRate
     ? Math.round(analytics.summary.redemptionRate * 100)
@@ -694,19 +687,45 @@ export function OwnerOverview({
                   {ar ? "البطاقة النشطة حالياً" : "Live Active Pass"}
                 </h3>
               </div>
-              <span className="text-[11px] font-mono text-zinc-300">
-                {tierMode === "pro"
-                  ? ar
-                    ? "استوديو برو"
-                    : "Pro Studio"
-                  : ar
-                    ? "الباقة المجانية"
-                    : "Free Tier"}
-              </span>
+              <div
+                role="group"
+                aria-label={ar ? "وضع معاينة الباقة" : "Preview tier mode"}
+                className="inline-flex rounded-lg border border-zinc-700/80 bg-zinc-950/70 p-0.5 text-[11px] font-semibold"
+              >
+                <button
+                  type="button"
+                  aria-pressed={previewTier === "free"}
+                  onClick={() => setPreviewTier("free")}
+                  className={`rounded-md px-2 py-0.5 transition-colors cursor-pointer ${
+                    previewTier === "free"
+                      ? "bg-emerald-500/20 text-emerald-300"
+                      : "text-zinc-400 hover:text-zinc-200"
+                  }`}
+                >
+                  {ar ? "مجاني" : "Free"}
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={previewTier === "pro"}
+                  onClick={() => setPreviewTier("pro")}
+                  className={`rounded-md px-2 py-0.5 transition-colors cursor-pointer ${
+                    previewTier === "pro"
+                      ? "bg-amber-500/20 text-amber-300"
+                      : "text-zinc-400 hover:text-zinc-200"
+                  }`}
+                >
+                  {ar ? "برو" : "Pro"}
+                </button>
+              </div>
             </div>
 
             <div className="pt-1">
-              <PassPreview design={livePassDesign} locale={ar ? "ar" : "en"} showToggle={false} />
+              <PassPreview
+                design={livePassDesign}
+                locale={ar ? "ar" : "en"}
+                showToggle={false}
+                previewTier={previewTier}
+              />
             </div>
 
             <Button

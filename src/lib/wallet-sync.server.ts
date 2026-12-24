@@ -245,6 +245,7 @@ export async function pushSingleWalletPassUpdate(params: {
     accentColor: branding.accentHex,
     logoUrl: business.logo_url ?? null,
     stampIcon: branding.stampIcon,
+    finalStampIcon: branding.finalStampIcon,
     colorPreset: branding.colorPreset,
     stripStyle: branding.stripStyle,
     tierMode: branding.tierMode,

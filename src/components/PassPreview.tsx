@@ -1,16 +1,15 @@
 import { useState, useMemo } from "react";
-import { autoContrast, type PassTemplate, type ProgramType } from "@/constants/defaultTemplates";
+import { type PassTemplate, type ProgramType } from "@/constants/defaultTemplates";
 import type { Locale } from "@/lib/i18n";
 import { Apple, Palette, Pencil, QrCode, Smartphone } from "lucide-react";
 import { generateStampStripSvgDataUri } from "@/lib/strip-svg";
 import { EmojiIcon } from "@/lib/emoji-assets";
+import { getCardPreviewState } from "@/lib/wallet-payload";
 import {
   finalIconToEmoji,
-  FREE_TIER_PRESETS,
   getStampGridLayout,
   iconToEmoji,
   nearestFreeColorPreset,
-  WALLET_COLOR_PRESETS,
   type FinalStampIconKey,
   type StripStyle,
   type WalletColorPreset,
@@ -202,6 +201,7 @@ function PassBody({
   design,
   locale,
   walletType,
+  effectiveTier,
   compact,
   interactiveHotspots,
   activeHotspot,
@@ -211,19 +211,13 @@ function PassBody({
   design: PassDesign;
   locale: Locale;
   walletType: "apple" | "google";
+  effectiveTier: WalletTierMode;
   compact?: boolean | undefined;
   interactiveHotspots?: boolean | undefined;
   activeHotspot?: CardHotspot | null | undefined;
   onTapHotspot?: ((slot: CardHotspot) => void) | undefined;
   onSelectStamps?: ((stamps: number) => void) | undefined;
 }) {
-  const isFree = design.tierMode === "free";
-  const presetHex =
-    isFree && design.colorPreset && FREE_TIER_PRESETS[design.colorPreset]
-      ? FREE_TIER_PRESETS[design.colorPreset]
-      : design.background;
-
-  const fg = autoContrast(presetHex);
   const ar = locale === "ar";
   const businessName = ar
     ? design.businessName || design.businessNameEn || "متجرك"
@@ -235,18 +229,56 @@ function PassBody({
 
   const target = Math.max(1, design.targetStamps || 8);
   const current = Math.max(0, Math.min(design.progress || 0, target));
-  const remaining = Math.max(0, target - current);
   const altCode = design.passCode || "PP-48219";
 
-  // Generate Pro Retina Strip Data URI if in Pro Mode
+  const previewState = useMemo(
+    () =>
+      getCardPreviewState(
+        {
+          businessName,
+          programType: design.program,
+          stamps: current,
+          targetStamps: target,
+          rewardText: headline,
+          brandHex: design.background,
+          accentHex: design.accent,
+          colorPreset: design.colorPreset,
+          logoUrl: design.logoUrl,
+          stampIcon: design.stampIcon,
+          finalStampIcon: design.finalStampIcon,
+          locale,
+        },
+        effectiveTier,
+      ),
+    [
+      businessName,
+      design.program,
+      current,
+      target,
+      headline,
+      design.background,
+      design.accent,
+      design.colorPreset,
+      design.logoUrl,
+      design.stampIcon,
+      design.finalStampIcon,
+      locale,
+      effectiveTier,
+    ],
+  );
+
+  const isFree = previewState.tier === "free";
+  const fg = previewState.foregroundHex;
+
+  // Generate Pro Retina Strip Data URI only in Pro Mode
   const stripDataUri = useMemo(() => {
     if (isFree) return null;
     try {
       return generateStampStripSvgDataUri({
         targetStamps: target,
         stamps: current,
-        brandColor: design.background,
-        accentColor: design.accent,
+        brandColor: previewState.backgroundHex,
+        accentColor: previewState.accentHex,
         stampIcon: design.stampIcon,
         finalStampIcon: design.finalStampIcon,
         stripStyle: design.stripStyle || "pizzatown",
@@ -258,8 +290,8 @@ function PassBody({
     isFree,
     target,
     current,
-    design.background,
-    design.accent,
+    previewState.backgroundHex,
+    previewState.accentHex,
     design.stampIcon,
     design.finalStampIcon,
     design.stripStyle,
@@ -280,51 +312,44 @@ function PassBody({
   const headerContent = (
     <div className="flex w-full items-center justify-between gap-2.5">
       <div className="flex items-center gap-2 min-w-0 flex-1">
-        {design.logoUrl ? (
-          <img
-            src={design.logoUrl}
-            alt=""
-            className={`${compact ? "size-7" : "size-8"} object-cover shrink-0 bg-white/15 ${
-              isGoogle ? "rounded-full p-0.5" : "rounded-lg"
-            }`}
-          />
-        ) : (
-          <span
-            className={`grid ${compact ? "size-7" : "size-8"} place-items-center shrink-0 ${
-              isGoogle ? "rounded-full" : "rounded-lg"
-            }`}
-            style={{ backgroundColor: `${fg}1f` }}
-          >
-            <EmojiIcon icon={emoji} size={compact ? 18 : 20} />
-          </span>
-        )}
+        {!isFree &&
+          (previewState.showLogoImage && design.logoUrl ? (
+            <img
+              src={design.logoUrl}
+              alt=""
+              className={`${compact ? "size-7" : "size-8"} object-cover shrink-0 bg-white/15 ${
+                isGoogle ? "rounded-full p-0.5" : "rounded-full"
+              }`}
+            />
+          ) : (
+            <span
+              className={`grid ${compact ? "size-7" : "size-8"} place-items-center shrink-0 rounded-full`}
+              style={{ backgroundColor: `${fg}1f` }}
+            >
+              <EmojiIcon icon={emoji} size={compact ? 18 : 20} />
+            </span>
+          ))}
         <p
           className={`truncate font-semibold tracking-tight leading-tight ${
             compact ? "text-[14px]" : "text-[15px]"
           }`}
-          title={businessName}
+          title={previewState.logoText}
         >
-          {businessName}
+          {previewState.logoText}
         </p>
       </div>
 
       {/* Stacked native Apple/Google Wallet header field */}
       <div className="shrink-0 text-end">
         <p className="text-[9px] font-semibold uppercase tracking-wider opacity-80 leading-none">
-          {design.program === "points"
-            ? ar
-              ? "النقاط"
-              : "POINTS"
-            : ar
-              ? "الأختام"
-              : "STAMPS"}
+          {previewState.headerLabel}
         </p>
         <p
           className={`mt-0.5 font-light tracking-tight tabular-nums leading-none ${
             compact ? "text-lg" : "text-2xl"
           }`}
         >
-          {design.program === "points" ? current * 25 : `${current}/${target}`}
+          {design.program === "points" ? current * 25 : previewState.headerValue}
         </p>
       </div>
     </div>
@@ -333,42 +358,68 @@ function PassBody({
   const stampsContent =
     design.program === "stamp" || design.program === "coupon_morph" ? (
       <div>
-        {!isFree && stripDataUri ? (
-          <div className="relative overflow-hidden rounded-xl shadow-sm group">
-            <img
-              src={stripDataUri}
-              alt="Wallet Pass Strip"
-              className="w-full h-auto aspect-[3/1] object-cover block"
-            />
-            {onSelectStamps && !interactiveHotspots && (
-              <div className="absolute inset-0 flex items-center justify-around opacity-0 group-hover:opacity-100 transition-opacity bg-black/50 backdrop-blur-xs">
-                {Array.from({ length: target }).map((_, i) => (
-                  <button
-                    key={i}
-                    type="button"
-                    onClick={() => onSelectStamps(i + 1)}
-                    title={`Set to ${i + 1} stamps`}
-                    className="size-7 rounded-full bg-white/20 hover:bg-white text-white hover:text-black font-bold text-[10px] flex items-center justify-center transition-all cursor-pointer"
-                  >
-                    {i + 1}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
+        {previewState.stampMode === "strip" ? (
+          stripDataUri ? (
+            <div className="relative overflow-hidden rounded-xl shadow-sm group">
+              <img
+                src={stripDataUri}
+                alt="Wallet Pass Strip"
+                className="w-full h-auto aspect-[3/1] object-cover block"
+              />
+              {onSelectStamps && !interactiveHotspots && (
+                <div className="absolute inset-0 flex items-center justify-around opacity-0 group-hover:opacity-100 transition-opacity bg-black/50 backdrop-blur-xs">
+                  {Array.from({ length: target }).map((_, i) => (
+                    <button
+                      key={i}
+                      type="button"
+                      onClick={() => onSelectStamps(i + 1)}
+                      title={`Set to ${i + 1} stamps`}
+                      className="size-7 rounded-full bg-white/20 hover:bg-white text-white hover:text-black font-bold text-[10px] flex items-center justify-center transition-all cursor-pointer"
+                    >
+                      {i + 1}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="space-y-0.5">
+              <p className="text-[9px] font-semibold uppercase tracking-wider opacity-80">
+                {ar ? "تقدم الأختام" : "STAMP PROGRESS"}
+              </p>
+              <StampGrid
+                target={target}
+                current={current}
+                stampIcon={emoji}
+                finalStampIcon={design.finalStampIcon}
+                compact={compact}
+                onSelectStamps={interactiveHotspots ? undefined : onSelectStamps}
+              />
+            </div>
+          )
         ) : (
-          <div className="space-y-0.5">
+          <div className="space-y-1">
             <p className="text-[9px] font-semibold uppercase tracking-wider opacity-80">
               {ar ? "تقدم الأختام" : "STAMP PROGRESS"}
             </p>
-            <StampGrid
-              target={target}
-              current={current}
-              stampIcon={emoji}
-              finalStampIcon={design.finalStampIcon}
-              compact={compact}
-              onSelectStamps={interactiveHotspots ? undefined : onSelectStamps}
-            />
+            <p
+              dir="ltr"
+              className={`whitespace-pre-line font-medium leading-snug ${
+                target >= 17
+                  ? compact
+                    ? "text-[17px] tracking-wide"
+                    : "text-[22px] tracking-wide"
+                  : target >= 9
+                    ? compact
+                      ? "text-[15px] tracking-normal"
+                      : "text-[18px] tracking-normal"
+                    : compact
+                      ? "text-[16px] tracking-normal"
+                      : "text-[19px] tracking-normal"
+              }`}
+            >
+              {previewState.freeStampProgress}
+            </p>
           </div>
         )}
       </div>
@@ -384,28 +435,34 @@ function PassBody({
     );
 
   const rewardContent = (
-    <div className="grid w-full grid-cols-[auto_1fr] items-start gap-3">
+    <div
+      className={
+        previewState.rewardAlignment === "start"
+          ? "grid w-full grid-cols-[auto_1fr] items-start gap-5"
+          : "grid w-full grid-cols-[auto_1fr] items-start gap-3"
+      }
+    >
       <div className="text-start">
         <p className="text-[9px] uppercase tracking-wider opacity-75 font-semibold">
-          {ar ? "المتبقي" : "REMAINING"}
+          {previewState.remainingLabel}
         </p>
         <p className={`mt-0.5 font-normal leading-snug ${compact ? "text-[13px]" : "text-[15px]"}`}>
-          {remaining} {ar ? "أختام" : "left"}
+          {previewState.remainingValue}
         </p>
       </div>
 
-      <div className="text-end min-w-0">
+      <div className={`${previewState.rewardAlignment === "start" ? "text-start" : "text-end"} min-w-0`}>
         <p className="text-[9px] uppercase tracking-wider opacity-75 font-semibold">
-          {ar ? "المكافأة" : "REWARD"}
+          {previewState.rewardLabel}
         </p>
         <p
           dir="auto"
           className={`mt-0.5 font-normal leading-snug line-clamp-2 ${
             compact ? "text-[13px]" : "text-[15px]"
           }`}
-          title={headline}
+          title={previewState.rewardValue}
         >
-          {headline}
+          {previewState.rewardValue}
         </p>
       </div>
     </div>
@@ -517,6 +574,9 @@ export function PassPreview({
   onWalletTypeChange,
   showLocaleToggle = false,
   onLocaleChange,
+  showTierToggle = false,
+  previewTier: controlledPreviewTier,
+  onPreviewTierChange,
   compact = false,
   interactiveHotspots = false,
   activeHotspot = null,
@@ -530,33 +590,96 @@ export function PassPreview({
   onWalletTypeChange?: ((next: "apple" | "google") => void) | undefined;
   showLocaleToggle?: boolean | undefined;
   onLocaleChange?: ((next: Locale) => void) | undefined;
+  showTierToggle?: boolean | undefined;
+  previewTier?: WalletTierMode | undefined;
+  onPreviewTierChange?: ((next: WalletTierMode) => void) | undefined;
   compact?: boolean | undefined;
   interactiveHotspots?: boolean | undefined;
   activeHotspot?: CardHotspot | null | undefined;
   onTapHotspot?: ((slot: CardHotspot) => void) | undefined;
 }) {
   const [internalWalletType, setInternalWalletType] = useState<"apple" | "google">("apple");
+  const [internalPreviewTier, setInternalPreviewTier] = useState<WalletTierMode>(
+    design.tierMode ?? "free",
+  );
   const walletType = controlledWalletType ?? internalWalletType;
+  const effectiveTier: WalletTierMode = controlledPreviewTier ?? (showTierToggle ? internalPreviewTier : (design.tierMode ?? "free"));
 
   function setWalletType(next: "apple" | "google") {
     if (onWalletTypeChange) onWalletTypeChange(next);
     else setInternalWalletType(next);
   }
 
-  const isFree = design.tierMode === "free";
-  const effectiveBg =
-    isFree && design.colorPreset && WALLET_COLOR_PRESETS[design.colorPreset]
-      ? WALLET_COLOR_PRESETS[design.colorPreset].hex
-      : design.background;
+  function setPreviewTier(next: WalletTierMode) {
+    if (onPreviewTierChange) onPreviewTierChange(next);
+    else setInternalPreviewTier(next);
+  }
 
   const ar = locale === "ar";
+  const previewMeta = useMemo(
+    () =>
+      getCardPreviewState(
+        {
+          businessName: ar
+            ? design.businessName || design.businessNameEn || "متجرك"
+            : design.businessNameEn || design.businessName || "Your Store",
+          programType: design.program,
+          stamps: design.progress || 0,
+          targetStamps: design.targetStamps || 8,
+          rewardText: ar ? design.headline : design.headlineEn,
+          brandHex: design.background,
+          accentHex: design.accent,
+          colorPreset: design.colorPreset,
+          logoUrl: design.logoUrl,
+          stampIcon: design.stampIcon,
+          finalStampIcon: design.finalStampIcon,
+          locale,
+        },
+        effectiveTier,
+      ),
+    [ar, design, locale, effectiveTier],
+  );
+  const effectiveBg = previewMeta.backgroundHex;
   const cardRadius = walletType === "apple" ? "rounded-[14px]" : "rounded-[24px]";
   const cardPadding = compact ? "p-3" : walletType === "apple" ? "p-4" : "p-4.5";
 
   return (
     <div className={`w-full mx-auto ${compact ? "space-y-2" : "space-y-3"}`}>
-      {(showToggle || showLocaleToggle) && (
+      {(showToggle || showLocaleToggle || showTierToggle) && (
         <div className="flex flex-wrap items-center justify-center gap-1.5">
+          {showTierToggle && (
+            <div
+              role="group"
+              aria-label={ar ? "وضع معاينة الباقة" : "Preview tier mode"}
+              className="inline-flex rounded-xl bg-zinc-900 border border-zinc-800 p-0.5 text-[11px] font-semibold"
+            >
+              <button
+                type="button"
+                aria-pressed={effectiveTier === "free"}
+                onClick={() => setPreviewTier("free")}
+                className={`px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
+                  effectiveTier === "free"
+                    ? "bg-emerald-500/20 text-emerald-300"
+                    : "text-zinc-400 hover:text-zinc-200"
+                }`}
+              >
+                {ar ? "مجاني" : "Free"}
+              </button>
+              <button
+                type="button"
+                aria-pressed={effectiveTier === "pro"}
+                onClick={() => setPreviewTier("pro")}
+                className={`px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
+                  effectiveTier === "pro"
+                    ? "bg-amber-500/20 text-amber-300"
+                    : "text-zinc-400 hover:text-zinc-200"
+                }`}
+              >
+                {ar ? "برو" : "Pro"}
+              </button>
+            </div>
+          )}
+
           {showToggle && (
             <div className="inline-flex rounded-xl bg-zinc-900 border border-zinc-800 p-0.5 text-[11px] font-medium">
               <button
@@ -669,6 +792,7 @@ export function PassPreview({
             design={design}
             locale={locale}
             walletType={walletType}
+            effectiveTier={effectiveTier}
             compact={compact}
             interactiveHotspots={interactiveHotspots}
             activeHotspot={activeHotspot}

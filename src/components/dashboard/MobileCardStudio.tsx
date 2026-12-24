@@ -91,11 +91,16 @@ export function MobileCardStudio({
 }: MobileCardStudioProps) {
   const [previewLocale, setPreviewLocale] = useState<Locale>(uiLocale);
   const [walletType, setWalletType] = useState<"apple" | "google">("apple");
+  const [previewTier, setPreviewTier] = useState<WalletTierMode>(tierMode);
   const [activeSheet, setActiveSheet] = useState<CardHotspot | null>(null);
 
   useEffect(() => {
     setPreviewLocale(uiLocale);
   }, [uiLocale]);
+
+  useEffect(() => {
+    setPreviewTier(tierMode);
+  }, [tierMode]);
 
   useEffect(() => {
     if (!activeSheet) return;
@@ -105,10 +110,6 @@ export function MobileCardStudio({
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [activeSheet]);
-
-  const presetInfo = WALLET_COLOR_PRESETS[colorPreset] ?? WALLET_COLOR_PRESETS.dark;
-  const effectiveBg = tierMode === "free" ? presetInfo.hex : design.background;
-  const effectiveAccent = tierMode === "free" ? presetInfo.accent : design.accent;
 
   const hotspotButtons: Array<{
     key: CardHotspot;
@@ -145,12 +146,10 @@ export function MobileCardStudio({
         <PassPreview
           design={{
             ...design,
-            background: effectiveBg,
-            accent: effectiveAccent,
             stampIcon,
             finalStampIcon,
             stripStyle,
-            tierMode,
+            tierMode: previewTier,
             colorPreset,
             progress: design.progress || 1,
           }}
@@ -160,6 +159,9 @@ export function MobileCardStudio({
           showToggle
           showLocaleToggle
           onLocaleChange={setPreviewLocale}
+          showTierToggle
+          previewTier={previewTier}
+          onPreviewTierChange={setPreviewTier}
           compact
           interactiveHotspots
           activeHotspot={activeSheet}
@@ -576,57 +578,63 @@ export function MobileCardStudio({
                     </div>
                   </div>
 
-                  {/* Pro Custom Color & Strip Styles */}
-                  {tierMode === "pro" && isPro && (
-                    <div className="space-y-3 pt-2 border-t border-zinc-800">
-                      <div className="flex items-center gap-3">
-                        <div className="flex-1 space-y-1">
-                          <Label className="text-xs text-zinc-300">
-                            {ar ? "لون مخصص للخلفية" : "Custom Card Color"}
-                          </Label>
-                          <div className="flex items-center gap-2">
-                            <input
-                              type="color"
-                              value={design.background}
-                              onChange={(e) => {
-                                const nextHex = e.target.value;
-                                onUpdateDesign({ background: nextHex });
-                                onColorPresetChange(nearestFreeColorPreset(nextHex));
-                              }}
-                              className="size-10 rounded-lg border border-zinc-700 bg-zinc-900 p-0.5 cursor-pointer"
-                            />
-                            <span className="text-[11px] text-zinc-400">
-                              {ar
-                                ? `البديل: ${WALLET_COLOR_PRESETS[nearestFreeColorPreset(design.background)].nameAr}`
-                                : `Backup: ${WALLET_COLOR_PRESETS[nearestFreeColorPreset(design.background)].nameEn}`}
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="space-y-1.5">
+                  {/* Pro Custom Color & Strip Styles (always editable & persisted) */}
+                  <div className="space-y-3 pt-2 border-t border-zinc-800">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-semibold text-zinc-200">
+                        {ar ? "إعدادات اللون المخصص والشريط" : "Custom Color & Strip"}
+                      </span>
+                      <span className="rounded-md bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">
+                        {ar ? "Pro / Apple Native" : "Pro / Apple Native"}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <div className="flex-1 space-y-1">
                         <Label className="text-xs text-zinc-300">
-                          {ar ? "تصميم شريط الأختام" : "Stamp Strip Style"}
+                          {ar ? "لون مخصص للخلفية" : "Custom Card Color"}
                         </Label>
-                        <div className="grid grid-cols-3 gap-2">
-                          {STRIP_STYLES.map((st) => (
-                            <button
-                              key={st.id}
-                              type="button"
-                              onClick={() => onStripStyleChange(st.id)}
-                              className={`min-h-[42px] rounded-xl border p-2 text-[11px] font-semibold cursor-pointer ${
-                                stripStyle === st.id
-                                  ? "border-amber-400 bg-amber-500/15 text-amber-200"
-                                  : "border-zinc-800 bg-zinc-900 text-zinc-300"
-                              }`}
-                            >
-                              {ar ? st.nameAr.split(" ")[0] : st.nameEn.split(" ")[0]}
-                            </button>
-                          ))}
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="color"
+                            value={design.background}
+                            onChange={(e) => {
+                              const nextHex = e.target.value;
+                              onUpdateDesign({ background: nextHex });
+                              onColorPresetChange(nearestFreeColorPreset(nextHex));
+                            }}
+                            className="size-10 rounded-lg border border-zinc-700 bg-zinc-900 p-0.5 cursor-pointer"
+                          />
+                          <span className="text-[11px] text-zinc-400">
+                            {ar
+                              ? `البديل المجاني: ${WALLET_COLOR_PRESETS[nearestFreeColorPreset(design.background)].nameAr}`
+                              : `Free preset: ${WALLET_COLOR_PRESETS[nearestFreeColorPreset(design.background)].nameEn}`}
+                          </span>
                         </div>
                       </div>
                     </div>
-                  )}
+
+                    <div className="space-y-1.5">
+                      <Label className="text-xs text-zinc-300">
+                        {ar ? "تصميم شريط الأختام" : "Stamp Strip Style"}
+                      </Label>
+                      <div className="grid grid-cols-3 gap-2">
+                        {STRIP_STYLES.map((st) => (
+                          <button
+                            key={st.id}
+                            type="button"
+                            onClick={() => onStripStyleChange(st.id)}
+                            className={`min-h-[42px] rounded-xl border p-2 text-[11px] font-semibold cursor-pointer ${
+                              stripStyle === st.id
+                                ? "border-amber-400 bg-amber-500/15 text-amber-200"
+                                : "border-zinc-800 bg-zinc-900 text-zinc-300"
+                            }`}
+                          >
+                            {ar ? st.nameAr.split(" ")[0] : st.nameEn.split(" ")[0]}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
 
                   {/* Quick Industry Templates Row */}
                   <div className="space-y-2 pt-2 border-t border-zinc-800">

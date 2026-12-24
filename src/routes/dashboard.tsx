@@ -145,6 +145,7 @@ function MerchantDashboard() {
   const [logoFile, setLogoFile] = useState<File | null>(null);
   const [saving, setSaving] = useState(false);
   const [tierMode, setTierMode] = useState<WalletTierMode>(getStoredWalletTier);
+  const [studioPreviewTier, setStudioPreviewTier] = useState<WalletTierMode>(getStoredWalletTier);
   const [colorPreset, setColorPreset] = useState<WalletColorPreset>("dark");
   const [stripStyle, setStripStyle] = useState<StripStyle>("pizzatown");
   const [stampIcon, setStampIcon] = useState<string>("⭐");
@@ -331,18 +332,19 @@ function MerchantDashboard() {
     setStripStyle(resolved.stripStyle);
     setColorPreset(resolved.colorPreset);
     setActiveTemplateId(meta.baseId || "blank");
-    setTierMode(
+    const nextTierMode: WalletTierMode =
       isProPlan(business.plan) && business.template_id?.includes("tier-")
         ? resolved.tierMode
-        : "free",
-    );
+        : "free";
+    setTierMode(nextTierMode);
+    setStudioPreviewTier(nextTierMode);
 
     setDesign({
       businessName: business.name_ar ?? "",
       businessNameEn: business.name_en ?? "",
       logoUrl: business.logo_url,
-      background: resolved.brandHex,
-      accent: resolved.accentHex,
+      background: business.brand_color || resolved.brandHex,
+      accent: business.accent_color || resolved.accentHex,
       headline: business.offer_ar ?? "",
       headlineEn: business.offer_en ?? "",
       subline: "مكافأتك الجاية على بُعد زيارة",
@@ -556,7 +558,8 @@ function MerchantDashboard() {
       colorPreset !== resolved.colorPreset ||
       stripStyle !== resolved.stripStyle ||
       effectiveTierMode !== resolved.tierMode ||
-      (effectiveTierMode === "pro" && design.background !== resolved.brandHex)
+      design.background !== (business.brand_color || resolved.brandHex) ||
+      design.accent !== (business.accent_color || resolved.accentHex)
     );
   }, [
     business,
@@ -566,6 +569,7 @@ function MerchantDashboard() {
     design.businessName,
     design.businessNameEn,
     design.background,
+    design.accent,
     stampIcon,
     finalStampIcon,
     colorPreset,
@@ -589,17 +593,18 @@ function MerchantDashboard() {
       logoUrl = supabase.storage.from("business-assets").getPublicUrl(path).data.publicUrl;
     }
     const syncedPreset: WalletColorPreset =
-      effectiveTierMode === "pro" ? nearestFreeColorPreset(design.background) : colorPreset;
-    const effectiveBrandColor =
-      effectiveTierMode === "free" ? FREE_TIER_PRESETS[syncedPreset] : design.background;
-    const effectiveAccentColor =
-      effectiveTierMode === "free" ? WALLET_COLOR_PRESETS[syncedPreset].accent : design.accent;
+      effectiveTierMode === "pro"
+        ? nearestFreeColorPreset(design.background)
+        : colorPreset || nearestFreeColorPreset(design.background);
+    // Preserve Pro custom hex, accent, logo URL, and strip style even while issuing on Free tier.
+    const effectiveBrandColor = design.background || FREE_TIER_PRESETS[syncedPreset];
+    const effectiveAccentColor = design.accent || WALLET_COLOR_PRESETS[syncedPreset].accent;
 
     const metaString = serializePassTemplateMeta({
       baseId: activeTemplateId,
       stampIcon,
       finalStampIcon,
-      stripStyle: effectiveTierMode === "pro" ? stripStyle : "pizzatown",
+      stripStyle,
       colorPreset: syncedPreset,
       tierMode: effectiveTierMode,
       brandColor: effectiveBrandColor,
@@ -1672,197 +1677,210 @@ function MerchantDashboard() {
                         </div>
                       </div>
 
-                      {/* Mode-Specific Color & Style Controls */}
-                      {effectiveTierMode === "free" ? (
-                        /* Free Mode: 6 Official Wallet Presets */
-                        <div className="space-y-3 bg-muted/30 p-4 rounded-2xl border border-border">
-                          <div className="flex items-center justify-between">
-                            <div>
-                              <Label className="text-xs font-semibold">
-                                {ar
-                                  ? "ألوان المحفظة الرسمية (Wallet Presets)"
-                                  : "Official Wallet Color Presets"}
-                              </Label>
-                              <p className="text-[11px] text-muted-foreground mt-0.5">
-                                {ar
-                                  ? "ألوان معتمدة وعالية التباين وتعمل 100% بدون أي قيود"
-                                  : "Native high-contrast presets compatible with all wallet accounts"}
-                              </p>
-                            </div>
-                          </div>
-
-                          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-1">
-                            {(Object.keys(WALLET_COLOR_PRESETS) as WalletColorPreset[]).map(
-                              (key) => {
-                                const preset = WALLET_COLOR_PRESETS[key];
-                                const isSelected = colorPreset === key;
-                                return (
-                                  <button
-                                    type="button"
-                                    key={key}
-                                    onClick={() => {
-                                      setColorPreset(key);
-                                      setActiveTemplateId("custom");
-                                    }}
-                                    style={
-                                      isSelected
-                                        ? {
-                                            borderColor: preset.hex,
-                                            backgroundColor: `${preset.hex}1a`,
-                                            boxShadow: `0 0 0 1px ${preset.hex}55`,
-                                          }
-                                        : undefined
-                                    }
-                                    className={`flex items-center gap-2.5 p-2.5 rounded-xl border text-start transition-all ${
-                                      isSelected
-                                        ? "text-foreground shadow-xs"
-                                        : "border-border bg-card text-muted-foreground hover:border-border/80 hover:text-foreground"
-                                    }`}
-                                  >
-                                    <span
-                                      className="size-4 rounded-full border border-white/20 shrink-0"
-                                      style={{ backgroundColor: preset.hex }}
-                                    />
-                                    <span className="text-xs font-medium truncate">
-                                      {ar ? preset.nameAr : preset.nameEn}
-                                    </span>
-                                  </button>
-                                );
-                              },
-                            )}
-                          </div>
-                        </div>
-                      ) : (
-                        /* Pro Mode: Strip Layout Style & Custom Hex & Logo */
-                        <div className="space-y-4 bg-muted/30 p-4 rounded-2xl border border-border">
-                          <div className="space-y-2">
+                      {/* Free Tier Color Presets (active on WalletWallet Free) */}
+                      <div className="space-y-3 bg-muted/30 p-4 rounded-2xl border border-border">
+                        <div className="flex items-center justify-between">
+                          <div>
                             <Label className="text-xs font-semibold">
                               {ar
-                                ? "نمط شريط الأختام (1080x360 Retina Banner)"
-                                : "Strip Layout Style"}
+                                ? "ألوان المحفظة الرسمية (Wallet Presets)"
+                                : "Official Wallet Color Presets"}
                             </Label>
-                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                              {STRIP_STYLES.map((st) => {
-                                const isSelected = stripStyle === st.id;
-                                return (
-                                  <button
-                                    type="button"
-                                    key={st.id}
-                                    onClick={() => setStripStyle(st.id)}
-                                    className={`p-3 rounded-xl border text-start transition-all ${
-                                      isSelected
-                                        ? "border-amber-500 bg-accent text-accent-foreground ring-1 ring-amber-500/40 shadow-xs"
-                                        : "border-border bg-card text-muted-foreground hover:border-border/80 hover:text-foreground"
-                                    }`}
-                                  >
-                                    <p className="text-xs font-bold text-foreground">
-                                      {ar ? st.nameAr : st.nameEn}
-                                    </p>
-                                    <p className="text-[10px] text-muted-foreground mt-1 line-clamp-2">
-                                      {ar ? st.descriptionAr : st.descriptionEn}
-                                    </p>
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          </div>
-
-                          <div className="grid gap-3 sm:grid-cols-2 pt-2 border-t border-border">
-                            <div>
-                              <Label htmlFor="bg">
-                                {ar ? "لون خلفية البطاقة" : "Background color"}
-                              </Label>
-                              <div className="flex items-center gap-2 mt-1">
-                                <Input
-                                  id="bg"
-                                  type="color"
-                                  className="h-10 w-16 p-1 cursor-pointer"
-                                  value={design.background}
-                                  onChange={(e) => {
-                                    const nextHex = e.target.value;
-                                    setDesign({ ...design, background: nextHex });
-                                    setColorPreset(nearestFreeColorPreset(nextHex));
-                                    setActiveTemplateId("custom");
-                                  }}
-                                />
-                                <Input
-                                  value={design.background}
-                                  onChange={(e) => {
-                                    const nextHex = e.target.value;
-                                    setDesign({ ...design, background: nextHex });
-                                    if (/^#[0-9a-fA-F]{6}$/.test(nextHex)) {
-                                      setColorPreset(nearestFreeColorPreset(nextHex));
-                                    }
-                                    setActiveTemplateId("custom");
-                                  }}
-                                  dir="ltr"
-                                  aria-label={ar ? "كود لون الخلفية" : "Background hex"}
-                                  className="font-mono text-xs h-10 w-24"
-                                />
-                                <Badge variant="secondary">
-                                  {ar ? "تباين:" : "Contrast:"} {fg}
-                                </Badge>
-                              </div>
-                              <p className="mt-1.5 text-[11px] text-muted-foreground flex items-center gap-1.5">
-                                <span
-                                  className="inline-block size-2.5 rounded-full border border-white/20"
-                                  style={{
-                                    backgroundColor:
-                                      FREE_TIER_PRESETS[nearestFreeColorPreset(design.background)],
-                                  }}
-                                />
-                                <span>
-                                  {ar
-                                    ? `نسخة الاحتياط المجانية: ${WALLET_COLOR_PRESETS[nearestFreeColorPreset(design.background)].nameAr}`
-                                    : `Free backup preset: ${WALLET_COLOR_PRESETS[nearestFreeColorPreset(design.background)].nameEn}`}
-                                </span>
-                              </p>
-                            </div>
-                            <div>
-                              <Label htmlFor="ac">
-                                {ar ? "لون التمييز والأختام" : "Accent color"}
-                              </Label>
-                              <div className="flex items-center gap-2 mt-1">
-                                <Input
-                                  id="ac"
-                                  type="color"
-                                  className="h-10 w-16 p-1 cursor-pointer"
-                                  value={design.accent}
-                                  onChange={(e) => {
-                                    setDesign({ ...design, accent: e.target.value });
-                                    setActiveTemplateId("custom");
-                                  }}
-                                />
-                                <Input
-                                  value={design.accent}
-                                  onChange={(e) => {
-                                    setDesign({ ...design, accent: e.target.value });
-                                    setActiveTemplateId("custom");
-                                  }}
-                                  dir="ltr"
-                                  className="font-mono text-xs h-10 w-28"
-                                />
-                              </div>
-                            </div>
-                          </div>
-
-                          <div>
-                            <Label htmlFor="logo">{ar ? "شعار المنشأة" : "Brand logo"}</Label>
-                            <Input
-                              id="logo"
-                              type="file"
-                              accept="image/*"
-                              onChange={(e) => onLogo(e.target.files?.[0])}
-                              className="mt-1"
-                            />
-                            <p className="mt-1 text-xs text-muted-foreground">
+                            <p className="text-[11px] text-muted-foreground mt-0.5">
                               {ar
-                                ? "يتم تحجيم الشعار تلقائياً إلى 40×40"
-                                : "Logo auto-resized to 40×40"}
+                                ? "ألوان معتمدة وعالية التباين تُستخدم تلقائياً في الباقة المجانية"
+                                : "Native high-contrast presets used automatically on the Free tier"}
                             </p>
                           </div>
                         </div>
-                      )}
+
+                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-1">
+                          {(Object.keys(WALLET_COLOR_PRESETS) as WalletColorPreset[]).map(
+                            (key) => {
+                              const preset = WALLET_COLOR_PRESETS[key];
+                              const isSelected = colorPreset === key;
+                              return (
+                                <button
+                                  type="button"
+                                  key={key}
+                                  onClick={() => {
+                                    setColorPreset(key);
+                                    setActiveTemplateId("custom");
+                                  }}
+                                  style={
+                                    isSelected
+                                      ? {
+                                          borderColor: preset.hex,
+                                          backgroundColor: `${preset.hex}1a`,
+                                          boxShadow: `0 0 0 1px ${preset.hex}55`,
+                                        }
+                                      : undefined
+                                  }
+                                  className={`flex items-center gap-2.5 p-2.5 rounded-xl border text-start transition-all ${
+                                    isSelected
+                                      ? "text-foreground shadow-xs"
+                                      : "border-border bg-card text-muted-foreground hover:border-border/80 hover:text-foreground"
+                                  }`}
+                                >
+                                  <span
+                                    className="size-4 rounded-full border border-white/20 shrink-0"
+                                    style={{ backgroundColor: preset.hex }}
+                                  />
+                                  <span className="text-xs font-medium truncate">
+                                    {ar ? preset.nameAr : preset.nameEn}
+                                  </span>
+                                </button>
+                              );
+                            },
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Pro / Apple Native Controls (always editable & persisted) */}
+                      <div className="space-y-4 bg-muted/30 p-4 rounded-2xl border border-border">
+                        <div className="flex items-center justify-between gap-2">
+                          <Label className="text-xs font-semibold">
+                            {ar
+                              ? "نمط شريط الأختام (1080x360 Retina Banner)"
+                              : "Strip Layout Style"}
+                          </Label>
+                          <span className="rounded-md bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-400">
+                            {ar ? "Pro / Apple Native" : "Pro / Apple Native"}
+                          </span>
+                        </div>
+                        <div className="space-y-2">
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                            {STRIP_STYLES.map((st) => {
+                              const isSelected = stripStyle === st.id;
+                              return (
+                                <button
+                                  type="button"
+                                  key={st.id}
+                                  onClick={() => setStripStyle(st.id)}
+                                  className={`p-3 rounded-xl border text-start transition-all ${
+                                    isSelected
+                                      ? "border-amber-500 bg-accent text-accent-foreground ring-1 ring-amber-500/40 shadow-xs"
+                                      : "border-border bg-card text-muted-foreground hover:border-border/80 hover:text-foreground"
+                                  }`}
+                                >
+                                  <p className="text-xs font-bold text-foreground">
+                                    {ar ? st.nameAr : st.nameEn}
+                                  </p>
+                                  <p className="text-[10px] text-muted-foreground mt-1 line-clamp-2">
+                                    {ar ? st.descriptionAr : st.descriptionEn}
+                                  </p>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        <div className="grid gap-3 sm:grid-cols-2 pt-2 border-t border-border">
+                          <div>
+                            <Label htmlFor="bg" className="inline-flex items-center gap-1.5">
+                              <span>{ar ? "لون خلفية البطاقة" : "Background color"}</span>
+                              <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-400">
+                                {ar ? "Pro" : "Pro"}
+                              </span>
+                            </Label>
+                            <div className="flex items-center gap-2 mt-1">
+                              <Input
+                                id="bg"
+                                type="color"
+                                className="h-10 w-16 p-1 cursor-pointer"
+                                value={design.background}
+                                onChange={(e) => {
+                                  const nextHex = e.target.value;
+                                  setDesign({ ...design, background: nextHex });
+                                  setColorPreset(nearestFreeColorPreset(nextHex));
+                                  setActiveTemplateId("custom");
+                                }}
+                              />
+                              <Input
+                                value={design.background}
+                                onChange={(e) => {
+                                  const nextHex = e.target.value;
+                                  setDesign({ ...design, background: nextHex });
+                                  if (/^#[0-9a-fA-F]{6}$/.test(nextHex)) {
+                                    setColorPreset(nearestFreeColorPreset(nextHex));
+                                  }
+                                  setActiveTemplateId("custom");
+                                }}
+                                dir="ltr"
+                                aria-label={ar ? "كود لون الخلفية" : "Background hex"}
+                                className="font-mono text-xs h-10 w-24"
+                              />
+                              <Badge variant="secondary">
+                                {ar ? "تباين:" : "Contrast:"} {fg}
+                              </Badge>
+                            </div>
+                            <p className="mt-1.5 text-[11px] text-muted-foreground flex items-center gap-1.5">
+                              <span
+                                className="inline-block size-2.5 rounded-full border border-white/20"
+                                style={{
+                                  backgroundColor:
+                                    FREE_TIER_PRESETS[nearestFreeColorPreset(design.background)],
+                                }}
+                              />
+                              <span>
+                                {ar
+                                  ? `نسخة الاحتياط المجانية: ${WALLET_COLOR_PRESETS[nearestFreeColorPreset(design.background)].nameAr}`
+                                  : `Free backup preset: ${WALLET_COLOR_PRESETS[nearestFreeColorPreset(design.background)].nameEn}`}
+                              </span>
+                            </p>
+                          </div>
+                          <div>
+                            <Label htmlFor="ac" className="inline-flex items-center gap-1.5">
+                              <span>{ar ? "لون التمييز والأختام" : "Accent color"}</span>
+                              <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-400">
+                                {ar ? "Pro" : "Pro"}
+                              </span>
+                            </Label>
+                            <div className="flex items-center gap-2 mt-1">
+                              <Input
+                                id="ac"
+                                type="color"
+                                className="h-10 w-16 p-1 cursor-pointer"
+                                value={design.accent}
+                                onChange={(e) => {
+                                  setDesign({ ...design, accent: e.target.value });
+                                  setActiveTemplateId("custom");
+                                }}
+                              />
+                              <Input
+                                value={design.accent}
+                                onChange={(e) => {
+                                  setDesign({ ...design, accent: e.target.value });
+                                  setActiveTemplateId("custom");
+                                }}
+                                dir="ltr"
+                                className="font-mono text-xs h-10 w-28"
+                              />
+                            </div>
+                          </div>
+                        </div>
+
+                        <div>
+                          <Label htmlFor="logo" className="inline-flex items-center gap-1.5">
+                            <span>{ar ? "شعار المنشأة" : "Brand logo"}</span>
+                            <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-400">
+                              {ar ? "Pro / Apple Native" : "Pro / Apple Native"}
+                            </span>
+                          </Label>
+                          <Input
+                            id="logo"
+                            type="file"
+                            accept="image/*"
+                            onChange={(e) => onLogo(e.target.files?.[0])}
+                            className="mt-1"
+                          />
+                          <p className="mt-1 text-xs text-muted-foreground">
+                            {ar
+                              ? "يُحفظ تلقائياً ويفعّل عند الاتصال بحساب Apple Developer"
+                              : "Saved automatically and activates when Apple Developer signing is connected"}
+                          </p>
+                        </div>
+                      </div>
                     </div>
                   ) : (
                     /* Points Program Controls */
@@ -1976,40 +1994,53 @@ function MerchantDashboard() {
                 </div>
 
                 <div className="panel p-6 space-y-4">
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-2">
                     <h2 className="text-lg font-semibold">
                       {ar ? "معاينة حية مزدوجة" : "Live dual preview"}
                     </h2>
-                    <span className="text-xs text-muted-foreground font-mono">
-                      {effectiveTierMode === "free"
-                        ? ar
-                          ? "الباقة المجانية"
-                          : "Free Tier"
-                        : ar
-                          ? "استوديو برو"
-                          : "Pro Studio"}
-                    </span>
+                    <div
+                      role="group"
+                      aria-label={ar ? "وضع معاينة الباقة" : "Preview tier mode"}
+                      className="inline-flex rounded-lg border border-border bg-muted/40 p-0.5 text-[11px] font-semibold"
+                    >
+                      <button
+                        type="button"
+                        aria-pressed={studioPreviewTier === "free"}
+                        onClick={() => setStudioPreviewTier("free")}
+                        className={`rounded-md px-2.5 py-1 transition-colors cursor-pointer ${
+                          studioPreviewTier === "free"
+                            ? "bg-emerald-500/20 text-emerald-400"
+                            : "text-muted-foreground hover:text-foreground"
+                        }`}
+                      >
+                        {ar ? "مجاني" : "Free"}
+                      </button>
+                      <button
+                        type="button"
+                        aria-pressed={studioPreviewTier === "pro"}
+                        onClick={() => setStudioPreviewTier("pro")}
+                        className={`rounded-md px-2.5 py-1 transition-colors cursor-pointer ${
+                          studioPreviewTier === "pro"
+                            ? "bg-amber-500/20 text-amber-400"
+                            : "text-muted-foreground hover:text-foreground"
+                        }`}
+                      >
+                        {ar ? "برو" : "Pro"}
+                      </button>
+                    </div>
                   </div>
                   <PassPreview
                     design={{
                       ...design,
-                      headline: ar ? design.headline : design.headlineEn,
-                      background:
-                        effectiveTierMode === "free"
-                          ? (WALLET_COLOR_PRESETS[colorPreset] ?? WALLET_COLOR_PRESETS.dark).hex
-                          : design.background,
-                      accent:
-                        effectiveTierMode === "free"
-                          ? (WALLET_COLOR_PRESETS[colorPreset] ?? WALLET_COLOR_PRESETS.dark).accent
-                          : design.accent,
                       stampIcon,
                       finalStampIcon,
                       stripStyle,
-                      tierMode: effectiveTierMode,
+                      tierMode: studioPreviewTier,
                       colorPreset,
                       progress: design.progress || 1,
                     }}
                     locale={locale}
+                    previewTier={studioPreviewTier}
                   />
                 </div>
                 </div>
